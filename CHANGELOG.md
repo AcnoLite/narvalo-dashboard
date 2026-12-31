@@ -1,10 +1,5 @@
 # Changelog
 
-## v2.2.0 — Multi-instance Windows app, two-instance sharing test
-
-- The Windows app picks the first free port (8765, 8766, …) so two copies can run side by side; the automatic background tunnel and WebView2 profile follow that port.
-- Verified with two separate `.exe` copies: owner (account `ownerAmi`) follows the **ami** session (52 saves) and generates a share code; guest (account `guestAmi`) pastes only that code, confirms, receives all 52 saves (latest `ami_autosave_1`), and automatically receives a new save copied into the ami session, then reverts when it is removed.
-
 ## v2.1.0 — Share by single code, automatic tunnel, confirmation
 
 - Generating a share code starts the public tunnel automatically in the background (Tunnelmole); the owner no longer launches the public address by hand.
