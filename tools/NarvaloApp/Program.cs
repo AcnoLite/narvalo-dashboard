@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 
 namespace NarvaloApp;
 
@@ -11,8 +13,10 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         string baseDir = AppContext.BaseDirectory;
         string serverExe = Path.Combine(baseDir, "server", "NarvaloServer.exe");
+        int port = 8765;
+        while (port < 8800 && !PortFree(port)) port++;
         Process server = null;
-        if (!Healthy())
+        if (!Healthy(port))
         {
             if (!File.Exists(serverExe))
             {
@@ -24,20 +28,21 @@ internal static class Program
                 WorkingDirectory = Path.GetDirectoryName(serverExe),
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                Arguments = "--port " + port,
             };
             psi.Environment["NARVALO_EMBED"] = "1";
             server = Process.Start(psi);
             var end = DateTime.UtcNow.AddSeconds(75);
-            while (DateTime.UtcNow < end && !Healthy()) Thread.Sleep(400);
-            if (server.HasExited || !Healthy())
+            while (DateTime.UtcNow < end && !Healthy(port)) Thread.Sleep(400);
+            if (server.HasExited || !Healthy(port))
             {
-                MessageBox.Show("Le serveur local n'a pas démarré (port 8765 occupé ?).\nConsultez le journal data/app.log du dossier de l'application.", "Narvalo Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Le serveur local n'a pas démarré (port occupé ?).\nConsultez le journal data/app.log du dossier de l'application.", "Narvalo Dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
         }
         try
         {
-            Application.Run(new MainForm(server));
+            Application.Run(new MainForm(server, port));
         }
         finally
         {
@@ -48,12 +53,23 @@ internal static class Program
         }
     }
 
-    static bool Healthy()
+    static bool PortFree(int port)
+    {
+        try
+        {
+            var l = new TcpListener(IPAddress.Loopback, port);
+            l.Start(); l.Stop();
+            return true;
+        }
+        catch { return false; }
+    }
+
+    static bool Healthy(int port)
     {
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            var r = http.GetAsync("http://127.0.0.1:8765/api/health").GetAwaiter().GetResult();
+            var r = http.GetAsync($"http://127.0.0.1:{port}/api/health").GetAwaiter().GetResult();
             return r.IsSuccessStatusCode;
         }
         catch { return false; }

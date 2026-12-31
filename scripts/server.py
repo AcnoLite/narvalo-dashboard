@@ -662,6 +662,7 @@ def watcher():
 # ---------------------------------------------------------------------------
 
 TUNNEL = {"proc": None, "url": None}
+ACTIVE_PORT = DEFAULT_PORT
 
 
 def _tmole_path() -> Path | None:
@@ -702,7 +703,7 @@ def ensure_share_tunnel() -> str | None:
         return None
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
-        proc = subprocess.Popen([str(exe), str(DEFAULT_PORT)], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen([str(exe), str(ACTIVE_PORT)], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=creationflags)
     except Exception as exc:
         log_server(f"Lancement Tunnelmole impossible : {exc}")
@@ -1865,6 +1866,7 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--open", action="store_true", help="ouvre le navigateur sur le dashboard")
     ns = ap.parse_args(argv)
+    globals()["ACTIVE_PORT"] = ns.port
     if FROZEN and not os.environ.get("NARVALO_EMBED"):
         ns.open = True
     url = f"http://localhost:{ns.port}/"

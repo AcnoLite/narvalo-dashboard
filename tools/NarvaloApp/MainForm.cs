@@ -7,6 +7,7 @@ namespace NarvaloApp;
 public sealed class MainForm : Form
 {
     private readonly Process _server;
+    private readonly int _port;
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     private readonly Label _loading = new()
     {
@@ -15,9 +16,10 @@ public sealed class MainForm : Form
         Font = new Font("Segoe UI", 13f),
     };
 
-    public MainForm(Process server)
+    public MainForm(Process server, int port)
     {
         _server = server;
+        _port = port;
         Text = "Narvalo · Dashboard Satisfactory";
         Width = 1500; Height = 940; MinimumSize = new Size(1080, 680);
         StartPosition = FormStartPosition.CenterScreen;
@@ -37,7 +39,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NarvaloDashboard", "WebView2");
+            string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NarvaloDashboard", "WebView2-" + _port);
             Directory.CreateDirectory(dataDir);
             var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
             await _web.EnsureCoreWebView2Async(env);
@@ -45,7 +47,7 @@ public sealed class MainForm : Form
             _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
             _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _web.CoreWebView2.NewWindowRequested += (s, e) => { e.Handled = true; };
-            _web.Source = new Uri("http://localhost:8765/");
+            _web.Source = new Uri($"http://localhost:{_port}/");
             _web.Visible = true;
             _loading.Visible = false;
         }
