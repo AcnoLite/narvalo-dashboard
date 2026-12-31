@@ -17,6 +17,7 @@ Usage :
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import http.client
 import json
@@ -472,6 +473,7 @@ def load_config() -> dict:
     cfg.setdefault("savesDir", None)
     cfg.setdefault("follow", None)
     cfg.setdefault("pin", None)
+    cfg.pop("tunnelUrl", None)  # anciennes versions : l'adresse du tunnel ne vit plus qu'en mémoire
     return cfg
 
 
@@ -694,6 +696,10 @@ def watcher():
 # ---------------------------------------------------------------------------
 
 TUNNEL = {"proc": None, "url": None}
+TUNNEL_LOCK = threading.Lock()  # un seul démarrage de tunnel à la fois
+TUNNEL_WAIT = 25
+TUNNEL_CHECK = 15
+INSTANCE_ID = secrets.token_hex(16)  # identifie ce processus dans /api/health
 ACTIVE_PORT = DEFAULT_PORT
 
 
@@ -703,33 +709,70 @@ def _tmole_path() -> Path | None:
             return cand
     target = ROOT / "data" / "tmole.exe"
     target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".download.exe")
+    # shortcut: aucune empreinte vérifiée, à épingler dès que l'éditeur en publie une pour une version fixe
     try:
         req = urllib.request.Request("https://tunnelmole.com/downloads/tmole.exe", headers={"User-Agent": "NarvaloDashboard/2.0"})
-        with urllib.request.urlopen(req, timeout=180) as r, target.open("wb") as f:
-            while True:
-                chunk = r.read(256 * 1024)
-                if not chunk:
-                    break
-                f.write(chunk)
+        with urllib.request.urlopen(req, timeout=180) as r, tmp.open("wb") as f:
+            shutil.copyfileobj(r, f)
+            total = int(r.headers.get("Content-Length") or 0)
+            if total and f.tell() != total:
+                raise OSError("téléchargement incomplet")
+        os.replace(tmp, target)
         return target
     except Exception as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         log_server(f"Téléchargement Tunnelmole impossible : {exc}")
         return None
 
 
-def ensure_share_tunnel() -> str | None:
-    """Démarre Tunnelmole en arrière-plan si besoin et retourne l'adresse publique du dashboard."""
-    cfg = load_config()
-    url = cfg.get("tunnelUrl")
-    if url:
+def tunnel_url() -> str | None:
+    """Adresse publique du tunnel lancé par ce serveur, s'il tourne encore."""
+    proc = TUNNEL["proc"]
+    return TUNNEL["url"] if proc is not None and proc.poll() is None else None
+
+
+def stop_tunnel():
+    proc = TUNNEL["proc"]
+    TUNNEL["proc"] = TUNNEL["url"] = None
+    if proc is not None and proc.poll() is None:
         try:
-            _http_json(url.rstrip("/") + "/api/health")
-            TUNNEL["url"] = url
-            return url
+            proc.terminate()
+        except Exception as exc:
+            log_server(f"Arrêt du tunnel impossible : {exc}")
+
+
+def stop_unused_tunnel():
+    """Ferme l'adresse publique dès qu'aucun code de partage ne l'utilise."""
+    with LOCK:
+        if not _panel_codes():
+            stop_tunnel()
+
+
+def _tunnel_verified(url: str, proc) -> bool:
+    """Vrai si l'adresse mène bien à ce serveur et que ses requêtes y sont traitées comme publiques."""
+    end = time.monotonic() + TUNNEL_CHECK
+    while time.monotonic() < end and proc.poll() is None:
+        try:
+            health = _http_json(url + "/api/health", 5)
+            if health.get("instance") == INSTANCE_ID and health.get("public") is True:
+                return True
         except Exception:
             pass
-    if TUNNEL.get("proc") is not None and TUNNEL["proc"].poll() is None and TUNNEL.get("url"):
-        return TUNNEL["url"]
+        time.sleep(1)
+    return False
+
+
+def ensure_share_tunnel() -> str | None:
+    """Démarre Tunnelmole en arrière-plan si besoin et retourne l'adresse publique du dashboard."""
+    with TUNNEL_LOCK:
+        return tunnel_url() or _start_tunnel()
+
+
+def _start_tunnel() -> str | None:
     exe = _tmole_path()
     if exe is None:
         return None
@@ -740,37 +783,28 @@ def ensure_share_tunnel() -> str | None:
     except Exception as exc:
         log_server(f"Lancement Tunnelmole impossible : {exc}")
         return None
-    import re as _re
-    import time as _time
-    url = None
-    end = _time.time() + 25
-    while _time.time() < end and proc.poll() is None:
-        line = proc.stdout.readline()
-        if not line:
-            continue
-        m = _re.search(r"https://[a-zA-Z0-9-]+\.tunnelmole\.net", line)
-        if m:
-            url = m.group(0)
-            break
-    if not url:
-        try:
-            proc.terminate()
-        except Exception:
-            pass
-        return None
     TUNNEL["proc"] = proc
-    TUNNEL["url"] = url
-    cfg["tunnelUrl"] = url
-    save_config(cfg)
-    # vider la sortie du tunnel pour ne pas bloquer le processus
-    def drain():
+    found, done = [], threading.Event()
+
+    def reader():
+        # lit jusqu'au bout : vider la sortie du tunnel évite de bloquer le processus
         try:
-            for _ in proc.stdout:
-                pass
+            for line in proc.stdout:
+                m = None if found else re.search(r"https://[a-zA-Z0-9-]+\.tunnelmole\.net", line)
+                if m:
+                    found.append(m.group(0))
+                    done.set()
         except Exception:
             pass
-    threading.Thread(target=drain, daemon=True).start()
-    return url
+        done.set()
+    threading.Thread(target=reader, daemon=True).start()
+    done.wait(TUNNEL_WAIT)
+    if not found or not _tunnel_verified(found[0], proc):
+        log_server("Tunnel public abandonné : adresse absente ou non vérifiée.")
+        stop_tunnel()
+        return None
+    TUNNEL["url"] = found[0]
+    return tunnel_url()
 
 
 def _full_share_code(base: str, url: str | None) -> str:
@@ -822,9 +856,23 @@ def _panel_codes() -> dict:
 
 
 def _owner_key(au: dict) -> tuple[str, str]:
-    if au.get("local"):
-        return "local", "admin local"
     return str(au.get("uid")), str(au.get("username"))
+
+
+def _owner_ids(au: dict) -> list:
+    """Propriétaires gérés par ce compte. "local" (anciennes versions) revient aux administrateurs de l'application."""
+    return [str(au.get("uid"))] + (["local"] if au.get("role") == "app_admin" else [])
+
+
+def _drop_codes(owners: list):
+    """Retire les codes de partage de ces propriétaires (LOCK doit être tenu)."""
+    codes = {c: v for c, v in _panel_codes().items() if v.get("ownerId") not in owners}
+    cfg = load_config()
+    cfg["panelCodes"] = codes
+    if cfg.get("shareCode") not in codes:
+        cfg["shareCode"] = None
+        cfg["shareSession"] = None
+    save_config(cfg)
 
 
 def _session_for_share() -> str:
@@ -834,41 +882,40 @@ def _session_for_share() -> str:
 def api_share_state(au: dict) -> dict:
     codes = _panel_codes()
     owner, owner_name = _owner_key(au)
-    mine = next(((c, v) for c, v in codes.items() if v.get("ownerId") == owner), None)
+    owners = _owner_ids(au)
+    mine = next(((c, v) for o in owners for c, v in codes.items() if v.get("ownerId") == o), None)
     members = []
     with LOCK:
         data = load_accounts()
         for u in data["users"]:
-            if u.get("panelOwner") == owner and u.get("panelRole") == "user":
+            if u.get("panelOwner") in owners and u.get("panelRole") == "user":
                 members.append({"id": u["id"], "username": u["username"]})
     info = {"role": au.get("role"), "panelRole": au.get("panelRole"), "panelOwner": au.get("panelOwner"), "panelOwnerName": au.get("panelOwnerName")}
     if au.get("panelRole") == "user":
         info["joinedPanel"] = au.get("panelOwnerName") or "un autre panel"
-    return {"ok": True, "code": _full_share_code(mine[0], load_config().get("tunnelUrl")) if mine else None, "base": mine[0] if mine else None,
-            "session": mine[1].get("session") if mine else None, "url": load_config().get("tunnelUrl"),
+    return {"ok": True, "code": _full_share_code(mine[0], tunnel_url()) if mine else None, "base": mine[0] if mine else None,
+            "session": mine[1].get("session") if mine else None, "url": tunnel_url(),
             "owner": owner, "ownerName": owner_name, "members": members, "panel": info}
 
 
 def api_share_create(au: dict) -> tuple[int, dict]:
     with LOCK:
-        cfg = load_config()
-        session = cfg.get("follow")
+        session = _session_for_share()
         if not session:
             return 400, {"ok": False, "error": "Aucune partie suivie à partager."}
-        codes = cfg.get("panelCodes") if isinstance(cfg.get("panelCodes"), dict) else {}
         owner, owner_name = _owner_key(au)
         data = load_accounts()
-        if owner != "local":
-            me = next((u for u in data["users"] if u["id"] == owner), None)
-            if me is not None:
-                # celui qui partage devient administrateur de son panel (sans devenir administrateur de l'application)
-                me["panelRole"] = "admin"
-                me["panelOwner"] = me["id"]
-                me["panelOwnerName"] = me["username"]
-                save_accounts(data)
-        old = next((c for c, v in codes.items() if v.get("ownerId") == owner), None)
-        if old:
-            codes.pop(old, None)
+        me = next((u for u in data["users"] if u["id"] == owner), None)
+        if me is None:
+            return 404, {"ok": False, "error": "Compte introuvable."}
+        # celui qui partage devient administrateur de son panel (sans devenir administrateur de l'application)
+        me["panelRole"] = "admin"
+        me["panelOwner"] = me["id"]
+        me["panelOwnerName"] = me["username"]
+        save_accounts(data)
+        _drop_codes(_owner_ids(au))
+        cfg = load_config()
+        codes = cfg["panelCodes"]
         code = "NARV-" + secrets.token_hex(2).upper() + "-" + secrets.token_hex(2).upper()
         codes[code] = {"ownerId": owner, "ownerName": owner_name, "session": session,
                        "createdAt": datetime.now().astimezone().isoformat(timespec="seconds")}
@@ -877,26 +924,15 @@ def api_share_create(au: dict) -> tuple[int, dict]:
         cfg["shareSession"] = session
         save_config(cfg)
     url = ensure_share_tunnel()
+    stop_unused_tunnel()  # le code a pu être révoqué pendant l'ouverture
     full = _full_share_code(code, url)
-    with LOCK:
-        cfg2 = load_config()
-        if isinstance(cfg2.get("panelCodes"), dict) and code in cfg2["panelCodes"]:
-            cfg2["panelCodes"][code]["url"] = url
-            save_config(cfg2)
     return 200, {"ok": True, "code": full, "base": code, "session": session, "owner": owner, "ownerName": owner_name, "url": url}
 
 
 def api_share_revoke(au: dict) -> tuple[int, dict]:
     with LOCK:
-        cfg = load_config()
-        owner, _ = _owner_key(au)
-        codes = cfg.get("panelCodes") if isinstance(cfg.get("panelCodes"), dict) else {}
-        codes = {c: v for c, v in codes.items() if v.get("ownerId") != owner}
-        cfg["panelCodes"] = codes
-        if cfg.get("shareCode") and not any(v.get("ownerId") == owner for v in codes.values()):
-            cfg["shareCode"] = None
-            cfg["shareSession"] = None
-        save_config(cfg)
+        _drop_codes(_owner_ids(au))
+    stop_unused_tunnel()
     return 200, {"ok": True}
 
 
@@ -932,15 +968,14 @@ def api_panel_join(au: dict, req: dict) -> tuple[int, dict]:
 
 def api_panel_member(au: dict, req: dict) -> tuple[int, dict]:
     uid = str(req.get("id") or "")
-    owner, _ = _owner_key(au)
-    if au.get("panelRole") != "admin" and not au.get("local") and au.get("role") != "app_admin":
+    if au.get("panelRole") != "admin" and au.get("role") != "app_admin":
         return 403, {"ok": False, "error": "Seul l'administrateur du panel peut gérer ses membres."}
     with LOCK:
         data = load_accounts()
         target = next((u for u in data["users"] if u["id"] == uid), None)
         if target is None:
             return 404, {"ok": False, "error": "Compte introuvable."}
-        if target.get("panelOwner") != owner and au.get("role") != "app_admin" and not au.get("local"):
+        if target.get("panelOwner") != au.get("uid") and au.get("role") != "app_admin":
             return 403, {"ok": False, "error": "Ce compte n'appartient pas à votre panel."}
         target["panelRole"] = None
         target["panelOwner"] = None
@@ -1357,7 +1392,9 @@ def api_accounts_delete(uid: str) -> tuple[int, dict]:
         save_accounts(data)
         for tok in [t for t, v in SESSIONS.items() if v.get("uid") == uid]:
             SESSIONS.pop(tok, None)
-        return 200, {"ok": True}
+        _drop_codes([uid])
+    stop_unused_tunnel()
+    return 200, {"ok": True}
 
 
 def api_login(req: dict) -> tuple[int, dict]:
@@ -1677,8 +1714,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if not au.get("authenticated"):
                 self._json(401, {"ok": False, "error": "Connexion requise."})
                 return
-            if path == "/api/remotes" and (self._is_public() or not au.get("local")):
-                self._json(403, {"ok": False, "error": "Réservé à la machine locale."})
+            if path == "/api/remotes" and (self._is_public() or not self._is_app_admin(au)):
+                self._json(403, {"ok": False, "error": "Action réservée à l'administrateur de l'application sur la machine locale."})
                 return
             try:
                 self._json(200, api_share_state(au) if path == "/api/share" else api_remotes_list())
@@ -1735,7 +1772,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
         if path == "/api/health":
-            self._json(200, {"ok": True} if self._is_public() else {"ok": True, "root": str(ROOT)})
+            public = self._is_public()
+            self._json(200, {"ok": True, "public": public, "instance": INSTANCE_ID} | ({} if public else {"root": str(ROOT)}))
             return
         if (self._is_public() and not self._public_static_allowed(path)) or self._data_denied():
             self.send_error(404, "Not found")
@@ -1844,8 +1882,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if not au.get("authenticated"):
                 self._json(401, {"ok": False, "error": "Connexion requise."})
                 return
-            if path != "/api/share" and (self._is_public() or not au.get("local")):
-                self._json(403, {"ok": False, "error": "Réservé à la machine locale."})
+            if path != "/api/share" and (self._is_public() or not self._is_app_admin(au)):
+                self._json(403, {"ok": False, "error": "Action réservée à l'administrateur de l'application sur la machine locale."})
                 return
             try:
                 body = self._read_body(MAX_UPLOAD) or b""
@@ -1987,6 +2025,7 @@ def main(argv=None):
         threading.Thread(target=httpd6.serve_forever, name="dashboard-v6", daemon=True).start()
     except OSError:
         httpd6 = None
+    atexit.register(stop_tunnel)
     with LOCK:
         index = ensure_index()
         try:
@@ -2006,6 +2045,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("\nServeur arrete.")
     finally:
+        stop_tunnel()
         httpd.server_close()
         if httpd6 is not None:
             try:
