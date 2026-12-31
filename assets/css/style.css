@@ -1248,3 +1248,6 @@ body.auth-locked .topbar, body.auth-locked .main { filter: blur(3px); pointer-ev
 .lang-select-login { position: absolute; top: 16px; right: 16px; padding: 4px 8px; font-size: 11.5px; }
 .login-card { position: relative; }
 
+
+.remote-confirm { margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--orange-2); background: rgba(255, 179, 71, .08); }
+.remote-confirm p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }

@@ -2392,7 +2392,11 @@
       $('#share-revoke').addEventListener('click', () => shareAction('revoke'));
       $('#panel-join').addEventListener('click', joinPanel);
       $('#share-remote-box').hidden = !authState.local;
-      if (authState.local && $('#remote-connect')) $('#remote-connect').addEventListener('click', remoteConnect);
+      if (authState.local && $('#remote-preview')) {
+        $('#remote-preview').addEventListener('click', remotePreview);
+        $('#remote-confirm-yes').addEventListener('click', remoteConnect);
+        $('#remote-confirm-no').addEventListener('click', () => { $('#remote-confirm').hidden = true; });
+      }
     }
     const lo = $('#btn-logout');
     if (lo) lo.addEventListener('click', async () => { try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (_) {} location.reload(); });
@@ -2462,19 +2466,36 @@
       $$('[data-rem-del]', host).forEach((b) => b.addEventListener('click', async () => { await fetch('/api/remotes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.getAttribute('data-rem-del'), action: 'remove' }) }); await refreshRemotes(); }));
     } catch (_) { host.innerHTML = ''; }
   }
+  async function remotePreview() {
+    const st = $('#remote-status'); st.hidden = true;
+    $('#remote-confirm').hidden = true;
+    const code = ($('#remote-code').value || '').trim();
+    if (!code) { st.hidden = false; st.className = 'import-status import-status-error'; st.textContent = "Collez le code complet reçu de l'owner."; return; }
+    const btn = $('#remote-preview'); btn.disabled = true; btn.textContent = 'Vérification…';
+    try {
+      const r = await fetch('/api/remote/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'Code refusé.');
+      $('#remote-confirm-text').innerHTML = `Le dashboard de <strong>${esc(j.owner || 'cet utilisateur')}</strong> propose <strong>${j.saves} sauvegarde(s)</strong> (dernière : ${esc(j.latest || '—')}).<br>Voulez-vous recevoir ses sauvegardes ? Elles s'afficheront ici et chaque nouvelle sauvegarde arrivera automatiquement.`;
+      $('#remote-confirm').hidden = false;
+    } catch (e) {
+      st.hidden = false; st.className = 'import-status import-status-error'; st.textContent = e.message;
+    } finally { btn.disabled = false; btn.textContent = 'Continuer avec ce code'; }
+  }
   async function remoteConnect() {
     const st = $('#remote-status'); st.hidden = true;
-    const btn = $('#remote-connect'); btn.disabled = true; btn.textContent = 'Connexion…';
+    const btn = $('#remote-confirm-yes'); btn.disabled = true; btn.textContent = 'Réception…';
     try {
-      const r = await fetch('/api/remote/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: $('#remote-url').value.trim(), code: $('#remote-code').value.trim() }) });
+      const r = await fetch('/api/remote/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('#remote-code').value.trim() }) });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'Connexion impossible.');
+      $('#remote-confirm').hidden = true;
       st.hidden = false; st.className = 'import-status import-status-ok'; st.textContent = `Connecté : ${j.saves} sauvegarde(s) reçue(s) du dashboard de ${j.remote.owner || j.remote.url}. Les nouvelles sauvegardes arriveront automatiquement.`;
       await refreshRemotes();
       setTimeout(() => location.reload(), 1500);
     } catch (e) {
       st.hidden = false; st.className = 'import-status import-status-error'; st.textContent = e.message;
-    } finally { btn.disabled = false; btn.textContent = 'Recevoir ses sauvegardes'; }
+    } finally { btn.disabled = false; btn.textContent = 'Oui, recevoir les sauvegardes'; }
   }
   let accountsCache = [];
   async function openAccounts() {

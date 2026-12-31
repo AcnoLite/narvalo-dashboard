@@ -658,6 +658,105 @@ def watcher():
 
 
 # ---------------------------------------------------------------------------
+# Tunnel public automatique (Tunnelmole) : plus besoin de lancer l'adresse à la main
+# ---------------------------------------------------------------------------
+
+TUNNEL = {"proc": None, "url": None}
+
+
+def _tmole_path() -> Path | None:
+    for cand in (ROOT / "tools" / "tmole.exe", ROOT / "data" / "tmole.exe", SAVES_DIR.parent / "tmole.exe"):
+        if cand.exists() and cand.stat().st_size > 1_000_000:
+            return cand
+    target = ROOT / "data" / "tmole.exe"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        req = urllib.request.Request("https://tunnelmole.com/downloads/tmole.exe", headers={"User-Agent": "NarvaloDashboard/2.0"})
+        with urllib.request.urlopen(req, timeout=180) as r, target.open("wb") as f:
+            while True:
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+        return target
+    except Exception as exc:
+        log_server(f"Téléchargement Tunnelmole impossible : {exc}")
+        return None
+
+
+def ensure_share_tunnel() -> str | None:
+    """Démarre Tunnelmole en arrière-plan si besoin et retourne l'adresse publique du dashboard."""
+    cfg = load_config()
+    url = cfg.get("tunnelUrl")
+    if url:
+        try:
+            _http_json(url.rstrip("/") + "/api/health")
+            TUNNEL["url"] = url
+            return url
+        except Exception:
+            pass
+    if TUNNEL.get("proc") is not None and TUNNEL["proc"].poll() is None and TUNNEL.get("url"):
+        return TUNNEL["url"]
+    exe = _tmole_path()
+    if exe is None:
+        return None
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        proc = subprocess.Popen([str(exe), str(DEFAULT_PORT)], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=creationflags)
+    except Exception as exc:
+        log_server(f"Lancement Tunnelmole impossible : {exc}")
+        return None
+    import re as _re
+    import time as _time
+    url = None
+    end = _time.time() + 25
+    while _time.time() < end and proc.poll() is None:
+        line = proc.stdout.readline()
+        if not line:
+            continue
+        m = _re.search(r"https://[a-zA-Z0-9-]+\.tunnelmole\.net", line)
+        if m:
+            url = m.group(0)
+            break
+    if not url:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        return None
+    TUNNEL["proc"] = proc
+    TUNNEL["url"] = url
+    cfg["tunnelUrl"] = url
+    save_config(cfg)
+    # vider la sortie du tunnel pour ne pas bloquer le processus
+    def drain():
+        try:
+            for _ in proc.stdout:
+                pass
+        except Exception:
+            pass
+    threading.Thread(target=drain, daemon=True).start()
+    return url
+
+
+def _full_share_code(base: str, url: str | None) -> str:
+    if not url:
+        return base
+    host = urllib.parse.urlsplit(url).netloc
+    return base + "@" + host
+
+
+def _split_share_code(code: str) -> tuple[str, str | None]:
+    raw = (code or "").strip()
+    if "@" in raw:
+        base, host = raw.split("@", 1)
+        return base.strip().upper(), (host.strip().rstrip("/") or None)
+    return raw.upper(), None
+
+
+
+# ---------------------------------------------------------------------------
 # Partage par code : un autre dashboard (invité) reçoit toutes les sauvegardes de la partie suivie
 # ---------------------------------------------------------------------------
 
@@ -709,7 +808,8 @@ def api_share_state(au: dict) -> dict:
     info = {"role": au.get("role"), "panelRole": au.get("panelRole"), "panelOwner": au.get("panelOwner"), "panelOwnerName": au.get("panelOwnerName")}
     if au.get("panelRole") == "user":
         info["joinedPanel"] = au.get("panelOwnerName") or "un autre panel"
-    return {"ok": True, "code": mine[0] if mine else None, "session": mine[1].get("session") if mine else None,
+    return {"ok": True, "code": _full_share_code(mine[0], load_config().get("tunnelUrl")) if mine else None, "base": mine[0] if mine else None,
+            "session": mine[1].get("session") if mine else None, "url": load_config().get("tunnelUrl"),
             "owner": owner, "ownerName": owner_name, "members": members, "panel": info}
 
 
@@ -740,7 +840,14 @@ def api_share_create(au: dict) -> tuple[int, dict]:
         cfg["shareCode"] = code
         cfg["shareSession"] = session
         save_config(cfg)
-        return 200, {"ok": True, "code": code, "session": session, "owner": owner, "ownerName": owner_name}
+    url = ensure_share_tunnel()
+    full = _full_share_code(code, url)
+    with LOCK:
+        cfg2 = load_config()
+        if isinstance(cfg2.get("panelCodes"), dict) and code in cfg2["panelCodes"]:
+            cfg2["panelCodes"][code]["url"] = url
+            save_config(cfg2)
+    return 200, {"ok": True, "code": full, "base": code, "session": session, "owner": owner, "ownerName": owner_name, "url": url}
 
 
 def api_share_revoke(au: dict) -> tuple[int, dict]:
@@ -758,7 +865,7 @@ def api_share_revoke(au: dict) -> tuple[int, dict]:
 
 
 def api_panel_join(au: dict, req: dict) -> tuple[int, dict]:
-    code = (req.get("code") or "").strip().upper()
+    code = _share_base((req.get("code") or "").strip())
     codes = _panel_codes()
     entry = next((v for c, v in codes.items() if c.upper() == code), None) if code else None
     if entry is None:
@@ -807,8 +914,13 @@ def api_panel_member(au: dict, req: dict) -> tuple[int, dict]:
 
 
 def _share_entry(code: str):
+    base, _host = _split_share_code(code)
     codes = _panel_codes()
-    return next((v for c, v in codes.items() if secrets.compare_digest(c.upper(), str(code or "").upper())), None)
+    return next((v for c, v in codes.items() if secrets.compare_digest(c.upper(), base)), None)
+
+
+def _share_base(code: str) -> str:
+    return _split_share_code(code)[0]
 
 
 def share_meta_by_code(code: str) -> tuple[int, dict]:
@@ -936,9 +1048,28 @@ def api_remotes_list() -> dict:
     return {"ok": True, "remotes": load_remotes()}
 
 
+def api_remote_preview(req: dict) -> tuple[int, dict]:
+    code = (req.get("code") or "").strip()
+    base, host = _split_share_code(code)
+    url = ("https://" + host) if host else (req.get("url") or "").strip().rstrip("/")
+    if not url:
+        return 400, {"ok": False, "error": "Ce code ne contient pas d'adresse : utilisez le code complet copié depuis le Partage de l'owner (format NARV-XXXX-XXXX@adresse)."}
+    try:
+        meta = _http_json(f"{url}/api/share/{urllib.parse.quote(base)}")
+    except Exception:
+        return 502, {"ok": False, "error": "Dashboard owner injoignable. L'owner doit être connecté avec son application ouverte."}
+    if not meta.get("ok"):
+        return 400, {"ok": False, "error": meta.get("error") or "Code refusé par le dashboard owner."}
+    return 200, {"ok": True, "owner": meta.get("owner"), "saves": len(meta.get("saves", [])), "latest": meta.get("latest"), "url": url}
+
+
 def api_remote_connect(req: dict) -> tuple[int, dict]:
-    url = (req.get("url") or "").strip().rstrip("/")
-    code = (req.get("code") or "").strip().upper()
+    code = (req.get("code") or "").strip()
+    base, host = _split_share_code(code)
+    url = ("https://" + host) if host else (req.get("url") or "").strip().rstrip("/")
+    code = base
+    if not url:
+        return 400, {"ok": False, "error": "Code incomplet : copiez le code complet depuis le Partage de l'owner."}
     if not re.match(r"^https?://[A-Za-z0-9_.:\-]+(/[A-Za-z0-9_./\-]*)?$", url):
         return 400, {"ok": False, "error": "Adresse invalide : indiquez l'adresse du dashboard (ex. https://mon-dashboard.tunnelmole.net)."}
     if not code:
@@ -1607,7 +1738,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path in ("/api/share", "/api/remotes", "/api/remote/connect"):
+        if path in ("/api/share", "/api/remotes", "/api/remote/connect", "/api/remote/preview"):
             au = self._auth()
             if not au.get("authenticated"):
                 self._json(401, {"ok": False, "error": "Connexion requise."})
@@ -1628,6 +1759,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "Action inconnue."})
                 elif path == "/api/remotes":
                     self._json(*api_remote_action(req))
+                elif path == "/api/remote/preview":
+                    self._json(*api_remote_preview(req))
                 else:
                     self._json(*api_remote_connect(req))
             except Exception as exc:

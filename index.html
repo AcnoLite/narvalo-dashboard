@@ -156,10 +156,17 @@
           <div class="account-actions"><button class="btn btn-primary btn-sm" id="panel-join" type="button">Rejoindre ce panel</button></div>
           <div id="panel-status" class="import-status" hidden></div>
           <div id="share-remote-box" hidden>
-            <div class="saves-head" style="margin-top:12px"><span>3. Recevoir les sauvegardes d'un autre dashboard (local)</span></div>
-            <label class="login-field"><span>Adresse de son dashboard</span><input type="text" id="remote-url" placeholder="https://exemple.tunnelmole.net" autocomplete="off"></label>
-            <label class="login-field"><span>Code d'accès reçu</span><input type="text" id="remote-code" placeholder="NARV-XXXX-XXXX" autocomplete="off"></label>
-            <div class="account-actions"><button class="btn btn-primary btn-sm" id="remote-connect" type="button">Recevoir ses sauvegardes</button></div>
+            <div class="saves-head" style="margin-top:12px"><span>3. Recevoir les sauvegardes d'un autre dashboard</span></div>
+            <p class="muted an-small">Collez uniquement le code reçu (il contient l'adresse du dashboard de l'owner, le tunnel est lancé automatiquement). Vous pourrez confirmer avant de recevoir les sauvegardes.</p>
+            <label class="login-field"><span>Code d'accès complet</span><input type="text" id="remote-code" placeholder="NARV-XXXX-XXXX@adresse" autocomplete="off"></label>
+            <div class="account-actions"><button class="btn btn-primary btn-sm" id="remote-preview" type="button">Continuer avec ce code</button></div>
+            <div id="remote-confirm" class="remote-confirm" hidden>
+              <p id="remote-confirm-text"></p>
+              <div class="account-actions">
+                <button class="btn btn-primary btn-sm" id="remote-confirm-yes" type="button">Oui, recevoir les sauvegardes</button>
+                <button class="btn btn-sm" id="remote-confirm-no" type="button">Non, annuler</button>
+              </div>
+            </div>
             <div id="remote-status" class="import-status" hidden></div>
             <div id="remotes-list" class="accounts-list"></div>
           </div>

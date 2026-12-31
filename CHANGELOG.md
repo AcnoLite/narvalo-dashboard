@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.1.0 — Share by single code, automatic tunnel, confirmation
+
+- Generating a share code starts the public tunnel automatically in the background (Tunnelmole); the owner no longer launches the public address by hand.
+- The code now carries the owner's dashboard address: `NARV-XXXX-XXXX@host`. The guest only pastes this single code.
+- Before receiving saves, the guest is asked to confirm ("Do you want to receive these saves?" with owner name, save count and latest save); nothing is downloaded until confirmed.
+- The guest's app (Windows or Python) resolves the address from the code and receives all saves, then each new save automatically every 10 seconds.
+
 ## v2.0.0 — Internationalisation and public repository
 
 - Interface translations: **English, Spanish, German** (language selector in the top bar and on the login screen; dictionary-based translator for the dashboard shell and dynamic content).
