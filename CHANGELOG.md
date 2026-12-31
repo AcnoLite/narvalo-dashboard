@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.1.1 — Multi-instance Windows app (automatic port)
+
+- The Windows app now picks the first free port (8765, 8766, …) and tells its background server and `tunnelUrl` manager to use it, so two copies can run side by side (used for the two-instance sharing test).
+- The automatic background tunnel follows the chosen port, so a share code created from either instance points to the right dashboard.
+- WebView2 profile is per port to avoid cache conflicts between instances.
+
 ## v2.1.0 — Share by single code, automatic tunnel, confirmation
 
 - Generating a share code starts the public tunnel automatically in the background (Tunnelmole); the owner no longer launches the public address by hand.
