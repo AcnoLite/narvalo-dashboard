@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -134,10 +135,41 @@ def snapshot_exists(sid: str) -> bool:
     return (d / "dashboard-data.js").exists() and (d / "dashboard-data.json").exists()
 
 
+def write_data_files(folder: Path, data: dict):
+    """Écrit dashboard-data.json/.js à partir de données déjà décodées (même format que extract_dashboard.py)."""
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    raw_json = payload.encode("utf-8")
+    raw_js = ("window.DASHBOARD_DATA = " + payload.replace("</", "<\\/") + ";\n").encode("utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "dashboard-data.json").write_bytes(raw_json)
+    (folder / "dashboard-data.js").write_bytes(raw_js)
+
+
+def rebuild_active_js():
+    """Régénère le .js actif depuis le .json : celui d'une ancienne version peut venir d'un dashboard distant."""
+    if not ACTIVE_JS.exists() and not ACTIVE_JSON.exists():
+        return
+    data = read_json(ACTIVE_JSON)
+    if isinstance(data, dict):
+        write_data_files(ACTIVE_JS.parent, data)
+    else:
+        ACTIVE_JS.unlink(missing_ok=True)
+        ACTIVE_JSON.unlink(missing_ok=True)
+
+
 def activate_snapshot(sid: str):
     d = snapshot_dir(sid)
     if not snapshot_exists(sid):
         raise FileNotFoundError(f"snapshot introuvable pour {sid}")
+    # "original" peut avoir été archivé depuis un dashboard distant : même traitement
+    if sid.startswith("r-") or sid == "original":
+        data = read_json(d / "dashboard-data.json")
+        if not isinstance(data, dict):
+            if sid.startswith("r-"):
+                shutil.rmtree(d, ignore_errors=True)
+            raise FileNotFoundError(f"snapshot illisible pour {sid}")
+        write_data_files(ACTIVE_JS.parent, data)
+        return
     ACTIVE_JS.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(d / "dashboard-data.js", ACTIVE_JS)
     shutil.copyfile(d / "dashboard-data.json", ACTIVE_JSON)
@@ -764,6 +796,9 @@ def _split_share_code(code: str) -> tuple[str, str | None]:
 SHARE_API_PREFIX = "/api/share/"
 REMOTES_FILE = ROOT / "data" / "remotes.json"
 HTTP_TIMEOUT = 25
+MAX_REMOTE_META = 5 * 1024 * 1024
+MAX_REMOTE_DATA = 200 * 1024 * 1024
+MAX_REMOTE_SAVES = 2000
 
 
 def _share_cfg() -> dict:
@@ -967,16 +1002,68 @@ def save_remotes(items: list):
     write_json(REMOTES_FILE, items)
 
 
-def _http_json(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "NarvaloDashboard/1.0"})
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
-        return json.loads(r.read().decode("utf-8"))
+def _http_json(url: str, duration: float = 30):
+    return json.loads(_http_bytes(url, MAX_REMOTE_META, duration).decode("utf-8"))
 
 
-def _http_bytes(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "NarvaloDashboard/1.0"})
-    with urllib.request.urlopen(req, timeout=max(HTTP_TIMEOUT, 60)) as r:
-        return r.read()
+def _http_bytes(url: str, limit: int = MAX_REMOTE_DATA, duration: float = 300) -> bytes:
+    """GET borné en taille et en durée totale. http.client ne suit aucune redirection."""
+    u = urllib.parse.urlsplit(url)
+    cls = {"https": http.client.HTTPSConnection, "http": http.client.HTTPConnection}[u.scheme]
+    end = time.monotonic() + duration
+    conn = cls(u.netloc, timeout=min(HTTP_TIMEOUT, duration))
+    timer = None
+    try:
+        conn.connect()
+        # le délai du socket repart à chaque octet reçu : seule sa coupure borne la durée totale
+        timer = threading.Timer(max(0, end - time.monotonic()), conn.sock.shutdown, (socket.SHUT_RDWR,))
+        timer.daemon = True
+        timer.start()
+        conn.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers={"User-Agent": "NarvaloDashboard/1.0"})
+        res = conn.getresponse()
+        if res.status != 200:
+            raise OSError(f"réponse HTTP {res.status}")
+        chunks, size = [], 0
+        while chunk := res.read(256 * 1024):
+            size += len(chunk)
+            if size > limit:
+                raise OSError("réponse trop volumineuse")
+            chunks.append(chunk)
+        if time.monotonic() >= end:
+            raise TimeoutError("réponse trop lente")
+        return b"".join(chunks)
+    finally:
+        if timer is not None:
+            timer.cancel()
+        conn.close()
+
+
+def _remote_meta(url: str, code: str) -> dict:
+    """Métadonnées d'un dashboard distant, réduites aux champs attendus."""
+    meta = _http_json(f"{url}/api/share/{urllib.parse.quote(code)}")
+    if not isinstance(meta, dict):
+        raise ValueError("métadonnées distantes invalides")
+
+    def text(v):
+        return v[:300] if isinstance(v, str) else None
+
+    saves = {}
+    announced = meta.get("saves") if isinstance(meta.get("saves"), list) else []
+    for sv in announced[-MAX_REMOTE_SAVES:]:  # les plus récentes sont à la fin
+        if isinstance(sv, dict) and isinstance(sv.get("name"), str) and 0 < len(sv["name"]) <= 300:
+            hours = sv.get("playHours")
+            saves[sv["name"]] = {"name": sv["name"], "saveDate": text(sv.get("saveDate")), "dateKey": text(sv.get("dateKey")),
+                                 "playHours": hours if isinstance(hours, (int, float)) else 0}
+    latest = text(meta.get("latest"))
+    return {"ok": meta.get("ok") is True, "error": text(meta.get("error")), "owner": text(meta.get("owner")),
+            "saves": list(saves.values()), "latest": latest if latest in saves else None}
+
+
+def purge_remote_snapshots(rid: str, keep=()):
+    """Supprime les données reçues d'un dashboard distant, sauf les identifiants à garder."""
+    for d in SAVES_DIR.glob(f"r-{rid[:8]}-*"):
+        if d.name not in keep and d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def _remote_sid(rid: str, name: str) -> str:
@@ -985,15 +1072,17 @@ def _remote_sid(rid: str, name: str) -> str:
 
 def fetch_remote_snapshot(remote: dict, name: str, sid: str) -> bool:
     base = remote["url"].rstrip("/")
-    d = snapshot_dir(sid); d.mkdir(parents=True, exist_ok=True)
     try:
-        raw = _http_bytes(f"{base}/api/share/{urllib.parse.quote(remote['code'])}/data?name={urllib.parse.quote(name)}")
+        data = json.loads(_http_bytes(f"{base}/api/share/{urllib.parse.quote(remote['code'])}/data?name={urllib.parse.quote(name)}").decode("utf-8"))
+        if not isinstance(data, dict):
+            return False
+        with LOCK:
+            # retiré pendant le téléchargement : ne rien laisser sur le disque
+            if not any(r.get("id") == remote["id"] for r in load_remotes()):
+                return False
+            write_data_files(snapshot_dir(sid), data)
     except Exception:
         return False
-    if not raw.startswith(b"{"):
-        return False
-    (d / "dashboard-data.json").write_bytes(raw)
-    (d / "dashboard-data.js").write_text("window.DASHBOARD_DATA = " + raw.decode("utf-8").replace("</", "<\\/") + ";\n", encoding="utf-8")
     return True
 
 
@@ -1002,45 +1091,49 @@ def sync_remote(remote: dict) -> bool:
     Aucun verrou n'est tenu pendant les appels réseau (sinon interblocage si l'adresse pointe vers ce serveur)."""
     base = remote["url"].rstrip("/")
     try:
-        meta = _http_json(f"{base}/api/share/{urllib.parse.quote(remote['code'])}")
+        meta = _remote_meta(base, remote["code"])
     except Exception:
         return False
-    if not meta.get("ok"):
+    if not meta["ok"]:
         return False
-    remote["owner"] = meta.get("owner")
-    remote["savesCount"] = len(meta.get("saves", []))
-    remote["latest"] = meta.get("latest")
-    remote["lastSync"] = datetime.now().astimezone().isoformat(timespec="seconds")
-    session = "Distant · " + (remote.get("owner") or remote["url"])
-    remote["session"] = session
-    latest_name = meta.get("latest")
+    session = "Distant · " + (meta["owner"] or remote["url"])
+    latest_name = meta["latest"]
     if latest_name:
         sid_latest = _remote_sid(remote["id"], latest_name)
         if not snapshot_exists(sid_latest):
             fetch_remote_snapshot(remote, latest_name, sid_latest)
     changed = False
     with LOCK:
+        # l'utilisateur a pu retirer ce dashboard ou changer de suivi pendant les appels réseau
+        items = load_remotes()
+        current = next((it for it in items if it.get("id") == remote["id"]), None)
+        if current is None:
+            return False
+        current.update({"owner": meta["owner"], "savesCount": len(meta["saves"]), "latest": latest_name, "session": session,
+                        "lastSync": datetime.now().astimezone().isoformat(timespec="seconds")})
+        remote = current
         index = ensure_index()
         keep = [e for e in index["saves"] if e.get("remote") != remote["id"]]
-        for sv in meta.get("saves", []):
+        sids = set()
+        for sv in meta["saves"]:
             sid = _remote_sid(remote["id"], sv["name"])
-            snapshot_dir(sid).mkdir(parents=True, exist_ok=True)
+            sids.add(sid)
             keep.append({"id": sid, "name": sv["name"], "sourceFile": sv["name"], "saveDate": sv.get("saveDate"), "dateKey": sv.get("dateKey"),
                          "playHours": sv.get("playHours") or 0, "importedAt": remote["lastSync"], "role": "remote", "remote": remote["id"],
                          "session": session, "folder": False, "remoteSave": True})
         index["saves"] = keep
-        if latest_name and remote.get("follow") and (remote.get("activatedLatest") != latest_name or index.get("active") != _remote_sid(remote["id"], latest_name)):
+        purge_remote_snapshots(remote["id"], sids)
+        if latest_name and remote.get("follow") and (remote.get("activatedLatest") != latest_name or index.get("active") != _remote_sid(remote["id"], latest_name)
+                                                     or not ACTIVE_JSON.exists()):
             sid_latest = _remote_sid(remote["id"], latest_name)
-            if snapshot_exists(sid_latest):
+            try:
                 activate_snapshot(sid_latest)
                 index["active"] = sid_latest
                 remote["activatedLatest"] = latest_name
                 changed = True
+            except FileNotFoundError:
+                pass  # pas encore reçue ou illisible : redemandée au prochain cycle
         write_json(INDEX_FILE, index)
-        items = load_remotes()
-        for it in items:
-            if it.get("id") == remote.get("id"):
-                it.clear(); it.update(remote)
         save_remotes(items)
     return changed
 
@@ -1056,7 +1149,7 @@ def api_remote_preview(req: dict) -> tuple[int, dict]:
     if not url:
         return 400, {"ok": False, "error": "Ce code ne contient pas d'adresse : utilisez le code complet copié depuis le Partage de l'owner (format NARV-XXXX-XXXX@adresse)."}
     try:
-        meta = _http_json(f"{url}/api/share/{urllib.parse.quote(base)}")
+        meta = _remote_meta(url, base)
     except Exception:
         return 502, {"ok": False, "error": "Dashboard owner injoignable. L'owner doit être connecté avec son application ouverte."}
     if not meta.get("ok"):
@@ -1076,7 +1169,7 @@ def api_remote_connect(req: dict) -> tuple[int, dict]:
     if not code:
         return 400, {"ok": False, "error": "Code d'accès manquant."}
     try:
-        meta = _http_json(f"{url}/api/share/{urllib.parse.quote(code)}")
+        meta = _remote_meta(url, code)
     except Exception:
         return 502, {"ok": False, "error": "Dashboard distant injoignable à cette adresse."}
     if not meta.get("ok"):
@@ -1098,6 +1191,7 @@ def api_remote_connect(req: dict) -> tuple[int, dict]:
     changed = sync_remote(existing)
     if changed:
         STATE["generation"] += 1
+    existing = next((r for r in load_remotes() if r["id"] == existing["id"]), existing)
     return 200, {"ok": True, "remote": existing, "saves": len(meta.get("saves", []))}
 
 
@@ -1125,6 +1219,7 @@ def api_remote_action(req: dict) -> tuple[int, dict]:
             index = ensure_index()
             index["saves"] = [e for e in index["saves"] if e.get("remote") != with_rem]
             write_json(INDEX_FILE, index)
+            purge_remote_snapshots(with_rem)
         return 200, {"ok": True}
     if action == "follow":
         changed = sync_remote(r)
@@ -1885,6 +1980,7 @@ def main(argv=None):
             webbrowser.open(url)
             return 0
         return 1
+    rebuild_active_js()
     httpd6 = None
     try:
         httpd6 = DashboardServerV6(("::1", ns.port), DashboardHandler)
