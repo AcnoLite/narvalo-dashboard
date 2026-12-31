@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import errno
 import hashlib
 import http.client
 import json
@@ -64,8 +65,12 @@ ACTIVE_JS = ROOT / "assets" / "data" / "dashboard-data.js"
 ACTIVE_JSON = ROOT / "assets" / "data" / "dashboard-data.json"
 EXTRACT = ROOT / "scripts" / "extract_dashboard.py"
 MAX_UPLOAD = 150 * 1024 * 1024
+MAX_JSON = 64 * 1024
 DEFAULT_PORT = 8765
 LOCK = threading.Lock()
+EXTRACT_LOCK = threading.Lock()  # une seule analyse à la fois ; jamais attendu en tenant LOCK
+EXTRACT_BUSY = "Une analyse est déjà en cours : réessayez dans un instant."
+FAILED_EXTRACTIONS = set()  # (id, mtime) des analyses échouées, à ne pas relancer pour une requête publique
 CONFIG_FILE = ROOT / "data" / "config.json"
 CACHE_DIR = ROOT / "data" / "cache"
 STATE = {"generation": 0, "extracting": None, "error": None, "message": ""}
@@ -281,11 +286,19 @@ def _snap_meta(index, sid):
     return None
 
 
-def api_compare_options() -> dict:
+def _visible_saves(index: dict, public: bool) -> list:
+    """Sauvegardes comparables : depuis l'URL publique, seulement la partie de la sauvegarde active."""
+    if not public:
+        return index["saves"]
+    session = (_snap_meta(index, index.get("active")) or {}).get("session")
+    return [s for s in index["saves"] if s["id"] == index.get("active") or (session and s.get("session") == session)]
+
+
+def api_compare_options(public: bool = False) -> dict:
     with LOCK:
         index = ensure_index()
         out = []
-        for s in index["saves"]:
+        for s in _visible_saves(index, public):
             out.append({k: s.get(k) for k in ("id", "name", "saveDate", "playHours", "importedAt")} | {"session": s.get("session"), "folder": bool(s.get("folder")), "dateKey": s.get("dateKey")})
         return {"ok": True, "saves": out}
 
@@ -301,9 +314,10 @@ def _line_lengths(d):
     return out
 
 
-def api_compare(a_id: str, b_id: str) -> tuple[int, dict]:
+def api_compare(a_id: str, b_id: str, public: bool = False) -> tuple[int, dict]:
     with LOCK:
         index = ensure_index()
+    index["saves"] = _visible_saves(index, public)
     for sid in (a_id, b_id):
         if not sid:
             return 404, {"ok": False, "error": "Sauvegarde manquante."}
@@ -312,8 +326,12 @@ def api_compare(a_id: str, b_id: str) -> tuple[int, dict]:
             return 404, {"ok": False, "error": f"Sauvegarde inconnue : {sid}"}
         if not snapshot_exists(sid) and entry.get("folder"):
             # sauvegarde du dossier jamais analysée : on le fait à la demande (10 à 30 s)
-            if not extract_entry(entry, activate=False):
-                return 500, {"ok": False, "error": f"Impossible d'analyser {entry.get('name')}.", "log": STATE["error"]}
+            failed = public and (sid, entry.get("mtime")) in FAILED_EXTRACTIONS
+            done = False if failed else extract_entry(entry, activate=False)
+            if done is None:
+                return 503, {"ok": False, "error": EXTRACT_BUSY}
+            if not done:
+                return 500, {"ok": False, "error": f"Impossible d'analyser {entry.get('name')}."}
         if not snapshot_exists(sid) and entry.get("remoteSave"):
             with LOCK:
                 rem = next((x for x in load_remotes() if x["id"] == entry.get("remote")), None)
@@ -551,17 +569,23 @@ def sync_folder(index: dict) -> dict:
 
 
 def extract_entry(entry: dict, activate: bool = True):
-    """Analyse une sauvegarde du dossier (cache) et, si demandé, en fait la sauvegarde active."""
+    """Analyse une sauvegarde du dossier (cache) et, si demandé, en fait la sauvegarde active.
+    True : réussie, False : échouée, None : une autre analyse est en cours (rien n'a été fait)."""
     sid = entry["id"]
-    STATE["extracting"] = entry.get("name")
+    if not EXTRACT_LOCK.acquire(blocking=False):
+        return None
     try:
+        STATE["extracting"] = entry.get("name")
         ok, log = run_extraction(Path(entry["path"]), source_name=entry.get("sourceFile"), out_dir=snapshot_dir(sid))
     finally:
         STATE["extracting"] = None
+        EXTRACT_LOCK.release()
     if not ok:
         STATE["error"] = log[-500:]
+        FAILED_EXTRACTIONS.add((sid, entry.get("mtime")))
         return False
     STATE["error"] = None
+    FAILED_EXTRACTIONS.discard((sid, entry.get("mtime")))
     data = read_json(snapshot_dir(sid) / "dashboard-data.json", {}) or {}
     meta = data.get("meta", {})
     summary = data.get("summary", {})
@@ -634,11 +658,13 @@ def folder_summary(index: dict, public: bool) -> dict:
     return {"ok": True, "follow": follow, "savesDir": cfg.get("savesDir"), "sessions": sessions}
 
 
-def api_state() -> dict:
+def api_state(details: bool) -> dict:
+    """État du serveur ; le journal d'erreur brut est réservé à l'administrateur local (details)."""
     with LOCK:
         index = ensure_index()
     entry = next((e for e in index["saves"] if e.get("id") == index.get("active")), None) or {}
-    out = {"ok": True, "generation": STATE["generation"], "extracting": STATE["extracting"], "error": STATE["error"],
+    out = {"ok": True, "generation": STATE["generation"], "extracting": STATE["extracting"],
+           "error": STATE["error"] if details or not STATE["error"] else "Une analyse a échoué.",
            "active": {"id": entry.get("id"), "name": entry.get("name"), "session": entry.get("session"), "saveDate": entry.get("saveDate")},
            "follow": load_config().get("follow"), "pin": load_config().get("pin")}
     try:
@@ -662,7 +688,10 @@ def api_follow(session: str, pin: str | None = None) -> tuple[int, dict]:
         latest = latest_of(index, session)
         if pin:
             latest = next((e for e in index["saves"] if e.get("id") == pin), latest)
-        if not extract_entry(latest, activate=True):
+        done = extract_entry(latest, activate=True)
+        if done is None:
+            return 503, {"ok": False, "error": EXTRACT_BUSY}
+        if not done:
             return 500, {"ok": False, "error": "Impossible d'analyser la sauvegarde la plus récente.", "log": STATE["error"]}
         latest["loadedMtime"] = latest["mtime"]
         index["active"] = latest["id"]
@@ -1019,9 +1048,12 @@ def share_data_by_code(code: str, name: str) -> tuple[int, bytes | str]:
         e = next((x for x in index["saves"] if x.get("folder") and x.get("session") == session and x.get("name") == name), None)
         if e is None:
             return 404, json.dumps({"ok": False, "error": "Sauvegarde introuvable."})
-        if not snapshot_exists(e["id"]):
-            if not extract_entry(e, activate=False):
-                return 500, json.dumps({"ok": False, "error": "Analyse impossible."})
+    if not snapshot_exists(e["id"]):
+        done = False if (e["id"], e.get("mtime")) in FAILED_EXTRACTIONS else extract_entry(e, activate=False)
+        if done is None:
+            return 503, json.dumps({"ok": False, "error": EXTRACT_BUSY})
+        if not done:
+            return 500, json.dumps({"ok": False, "error": "Analyse impossible."})
     raw = (snapshot_dir(e["id"]) / "dashboard-data.json").read_bytes()
     return 200, raw
 
@@ -1289,6 +1321,7 @@ ALL_TABS = ["overview", "power", "resources", "map", "diag", "flows", "sim", "lo
 ACCOUNTS_FILE = ROOT / "data" / "accounts.json"
 SESSIONS = {}  # jeton -> {"username": ..., "exp": timestamp}
 SESSION_COOKIE = "narvalo_session"
+LOGIN_FAILURES = {}  # uid -> {"count": échecs publics de suite, "until": timestamp}
 
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -1347,7 +1380,12 @@ def api_accounts_list() -> dict:
         return {"ok": True, "users": users, "tabs": ALL_TABS}
 
 
-def api_accounts_save(req: dict) -> tuple[int, dict]:
+def _drop_sessions(uid: str, keep: str | None = None):
+    for tok in [t for t, v in list(SESSIONS.items()) if v.get("uid") == uid and t != keep]:
+        SESSIONS.pop(tok, None)
+
+
+def api_accounts_save(req: dict, token: str | None = None) -> tuple[int, dict]:
     username = (req.get("username") or "").strip()
     if not re.match(r"^[A-Za-z0-9_. -]{3,32}$", username):
         return 400, {"ok": False, "error": "Identifiant invalide : 3 à 32 caractères, lettres, chiffres, espace, point, tiret ou souligné."}
@@ -1379,6 +1417,9 @@ def api_accounts_save(req: dict) -> tuple[int, dict]:
         existing["tabs"] = tabs or list(DEFAULT_TABS)
         existing["role"] = role
         save_accounts(data)
+        if password:
+            # l'administrateur qui change son propre mot de passe garde sa session en cours
+            _drop_sessions(existing["id"], keep=token)
         return 200, {"ok": True, "user": user_public(existing)}
 
 
@@ -1390,22 +1431,29 @@ def api_accounts_delete(uid: str) -> tuple[int, dict]:
         if len(data["users"]) == before:
             return 404, {"ok": False, "error": "Compte introuvable."}
         save_accounts(data)
-        for tok in [t for t, v in SESSIONS.items() if v.get("uid") == uid]:
-            SESSIONS.pop(tok, None)
+        _drop_sessions(uid)
         _drop_codes([uid])
     stop_unused_tunnel()
     return 200, {"ok": True}
 
 
-def api_login(req: dict) -> tuple[int, dict]:
+def api_login(req: dict, public: bool = False) -> tuple[int, dict]:
     import time as _time
     username = (req.get("username") or "").strip()
     password = req.get("password") or ""
     with LOCK:
         data = load_accounts()
         user = next((u for u in data["users"] if u.get("username", "").lower() == username.lower()), None)
+        fails = LOGIN_FAILURES.setdefault(user["id"], {"count": 0, "until": 0}) if user and public else None
+        if fails and _time.time() < fails["until"]:
+            return 429, {"ok": False, "error": "Trop d'essais : patientez quelques minutes avant de réessayer."}
         ok = bool(user and _check_password(password, user.get("pw", "")))
+        if fails and not ok:
+            fails["count"] += 1
+            if fails["count"] >= 5:
+                fails["until"] = _time.time() + min(300, 2 ** fails["count"])
         if ok:
+            LOGIN_FAILURES.pop(user["id"], None)
             user["lastLogin"] = datetime.now().astimezone().isoformat(timespec="seconds")
             save_accounts(data)
             token = secrets.token_urlsafe(32)
@@ -1486,7 +1534,8 @@ def api_import(filename: str, body: bytes) -> tuple[int, dict]:
     sdir.mkdir(parents=True, exist_ok=True)
     sav_path = sdir / "save.sav"
     sav_path.write_bytes(body)
-    with LOCK:
+    # EXTRACT_LOCK d'abord : on attend la fin d'une analyse en cours sans bloquer le reste du serveur
+    with EXTRACT_LOCK, LOCK:
         ok, log = run_extraction(sav_path, source_name=filename)
         if not ok or not ACTIVE_JSON.exists():
             # On conserve le fichier refusé et son journal pour diagnostic (hors index des saves).
@@ -1545,7 +1594,10 @@ def api_activate(sid: str) -> tuple[int, dict]:
             cfg["follow"] = entry.get("session")
             save_config(cfg)
         if entry.get("folder") and not snapshot_exists(sid):
-            if not extract_entry(entry, activate=False):
+            done = extract_entry(entry, activate=False)
+            if done is None:
+                return 503, {"ok": False, "error": EXTRACT_BUSY}
+            if not done:
                 return 500, {"ok": False, "error": "Impossible d'analyser cette sauvegarde.", "log": STATE["error"]}
             le = latest_of(index, entry.get("session") or "")
             if le and entry.get("id") == le["id"]:
@@ -1555,7 +1607,12 @@ def api_activate(sid: str) -> tuple[int, dict]:
             sav_path = snapshot_dir(sid) / "save.sav"
             if not sav_path.exists():
                 return 404, {"ok": False, "error": "Les données de cette sauvegarde sont introuvables."}
-            ok, log = run_extraction(sav_path, source_name=entry.get("sourceFile"))
+            if not EXTRACT_LOCK.acquire(blocking=False):
+                return 503, {"ok": False, "error": EXTRACT_BUSY}
+            try:
+                ok, log = run_extraction(sav_path, source_name=entry.get("sourceFile"))
+            finally:
+                EXTRACT_LOCK.release()
             if not ok:
                 return 500, {"ok": False, "error": "Impossible de recalculer cette sauvegarde.", "log": log[-3000:]}
             save_snapshot(sid)
@@ -1574,6 +1631,7 @@ def api_activate(sid: str) -> tuple[int, dict]:
 
 class DashboardHandler(SimpleHTTPRequestHandler):
     server_version = "SatisfactoryDashboard/1.0"
+    timeout = 60  # une connexion muette ne garde pas son thread indéfiniment
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -1583,6 +1641,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, max-age=0")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        # pas de script-src ni style-src : index.html utilise des scripts et styles intégrés
+        self.send_header("Content-Security-Policy",
+                         "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         super().end_headers()
 
     def _json(self, status: int, obj: dict):
@@ -1629,10 +1691,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return True
         return False
 
-    def _public_static_allowed(self, path: str) -> bool:
-        """Fichiers accessibles via l'URL publique : seulement le dashboard et ses assets publics."""
+    def _static_allowed(self, path: str) -> bool:
+        """Seuls fichiers servis, en local comme en public : le dashboard et ses assets."""
         p = urllib.parse.unquote(path or "/")
-        if "\\" in p or "\x00" in p:
+        if not self.path.startswith("/") or "\\" in p or "\x00" in p:
             return False
         parts = [x for x in p.split("/") if x]
         if any(x in ("..", ".") for x in parts):
@@ -1648,13 +1710,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         target = Path(self.translate_path(self.path)).resolve()
         return target.is_relative_to(ACTIVE_JS.parent.resolve()) and not self._auth()["authenticated"]
 
-    def _deny_public(self):
+    def _drain(self):
+        """Lit un petit corps refusé, sinon la fermeture peut faire perdre la réponse au client."""
         try:
             length = int(self.headers.get("Content-Length", "0") or 0)
             if 0 < length <= 2 * 1024 * 1024:
                 self.rfile.read(length)
         except Exception:
             pass
+
+    def _origin_allowed(self) -> bool:
+        """Refuse les requêtes envoyées par une page d'un autre site. Sans Origin, ce n'est pas un navigateur."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        netloc = origin.partition("://")[2].lower()
+        return bool(netloc) and netloc in ((self.headers.get(h) or "").lower() for h in ("Host", "X-Forwarded-Host"))
+
+    def _deny_public(self):
+        self._drain()
         self._json(403, {
             "ok": False,
             "error": "Action réservée à la machine locale : l'import et le changement de sauvegarde ne sont pas disponibles depuis l'URL publique (consultation uniquement).",
@@ -1702,8 +1776,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     self.send_header("Content-Type", "application/json; charset=utf-8")
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
-                    try: self.wfile.write(payload)
-                    except Exception: pass
+                    try:
+                        # par morceaux : le délai du socket s'applique à chaque écriture entière
+                        for i in range(0, len(payload), 64 * 1024):
+                            self.wfile.write(payload[i:i + 64 * 1024])
+                    except Exception:
+                        pass
                 else:
                     self._json(status, {"ok": False, "error": payload})
                 return
@@ -1736,8 +1814,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
         if path == "/api/state":
+            au = self._auth()
+            if not au["authenticated"]:
+                self._json(401, {"ok": False, "error": "Connexion requise."})
+                return
             try:
-                self._json(200, api_state())
+                self._json(200, api_state(au["local"] and self._is_app_admin(au)))
             except Exception as exc:
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
@@ -1757,7 +1839,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(403, {"ok": False, "error": "Ce panneau n'est pas autorisé pour votre compte."})
                 return
             try:
-                self._json(200, api_compare_options())
+                self._json(200, api_compare_options(self._is_public()))
             except Exception as exc:
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
@@ -1767,7 +1849,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
-                self._json(*api_compare((q.get("a") or [""])[0], (q.get("b") or [""])[0]))
+                self._json(*api_compare((q.get("a") or [""])[0], (q.get("b") or [""])[0], self._is_public()))
             except Exception as exc:
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
@@ -1775,20 +1857,29 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             public = self._is_public()
             self._json(200, {"ok": True, "public": public, "instance": INSTANCE_ID} | ({} if public else {"root": str(ROOT)}))
             return
-        if (self._is_public() and not self._public_static_allowed(path)) or self._data_denied():
+        if not self._static_allowed(path) or self._data_denied():
             self.send_error(404, "Not found")
             return
         super().do_GET()
 
     def do_HEAD(self):
         path = urllib.parse.urlsplit(self.path).path
-        if (self._is_public() and not self._public_static_allowed(path)) or self._data_denied():
+        if not self._static_allowed(path) or self._data_denied():
             self.send_error(404, "Not found")
             return
         super().do_HEAD()
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        if not self._origin_allowed():
+            self._drain()
+            self._json(403, {"ok": False, "error": "Requête refusée : elle vient d'un autre site."})
+            return
+        length = self.headers.get("Content-Length") or "0"
+        if path != "/api/import" and length.isdecimal() and int(length) > MAX_JSON:
+            self._drain()
+            self._json(413, {"ok": False, "error": "Requête trop volumineuse."})
+            return
         if path in ("/api/import", "/api/activate", "/api/session"):
             au = self._auth()
             if not au.get("authenticated"):
@@ -1799,7 +1890,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return
         if path == "/api/auth/register":
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
                 status, res = api_register(req, self._is_public())
                 if status == 200:
@@ -1825,7 +1916,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(401, {"ok": False, "error": "Connectez-vous avec un compte pour rejoindre un panel."})
                 return
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
                 self._json(*api_panel_join(au, req))
             except Exception as exc:
@@ -1837,7 +1928,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(401, {"ok": False, "error": "Connexion requise."})
                 return
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
                 self._json(*api_panel_member(au, req))
             except Exception as exc:
@@ -1845,9 +1936,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/auth/login":
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
-                status, res = api_login(req)
+                status, res = api_login(req, self._is_public())
                 if status == 200:
                     tok = res.pop("token")
                     cookie = f"{SESSION_COOKIE}={urllib.parse.quote(tok)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
@@ -1886,7 +1977,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(403, {"ok": False, "error": "Action réservée à l'administrateur de l'application sur la machine locale."})
                 return
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
                 if path == "/api/share":
                     act = req.get("action") or ""
@@ -1911,10 +2002,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json(403, {"ok": False, "error": "Gestion des comptes réservée à l'administrateur de l'application."})
                 return
             try:
-                body = self._read_body(MAX_UPLOAD) or b""
+                body = self._read_body(MAX_JSON) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
                 if path == "/api/accounts":
-                    self._json(*api_accounts_save(req))
+                    self._json(*api_accounts_save(req, self._cookie(SESSION_COOKIE)))
                 else:
                     self._json(*api_accounts_delete(str(req.get("id") or "")))
             except Exception as exc:
@@ -1928,7 +2019,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/session":
             try:
-                body = self._read_body(MAX_UPLOAD) or b''
+                body = self._read_body(MAX_JSON) or b''
                 req = json.loads(body.decode("utf-8") or "{}")
                 self._json(*api_follow(str(req.get("session") or ""), req.get("pin") or None))
             except Exception as exc:
@@ -1961,7 +2052,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self._json(status, payload)
             return
         if path == "/api/activate":
-            body = self._read_body(64 * 1024)
+            body = self._read_body(MAX_JSON)
             if not body:
                 self._json(400, {"ok": False, "error": "Requête vide."})
                 return
@@ -1985,7 +2076,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # sous Windows, SO_REUSEADDR laisserait un autre processus écouter sur le même port
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class DashboardServerV6(DashboardServer):
@@ -1999,6 +2096,19 @@ class DashboardServerV6(DashboardServer):
         super().server_bind()
 
 
+def bind_servers(port: int):
+    """Écoute sur 127.0.0.1 et ::1. OSError si le port est pris, même seulement en IPv6."""
+    httpd = DashboardServer(("127.0.0.1", port), DashboardHandler)
+    try:
+        return httpd, DashboardServerV6(("::1", port), DashboardHandler)
+    except OSError as exc:
+        # EACCES : port tenu en exclusivité par un autre processus. Les autres erreurs : IPv6 indisponible.
+        if exc.errno in (errno.EADDRINUSE, errno.EACCES):
+            httpd.server_close()
+            raise
+        return httpd, None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Serveur local du dashboard Satisfactory")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -2009,22 +2119,24 @@ def main(argv=None):
         ns.open = True
     url = f"http://localhost:{ns.port}/"
     try:
-        httpd = DashboardServer(("127.0.0.1", ns.port), DashboardHandler)
+        httpd, httpd6 = bind_servers(ns.port)
     except OSError as exc:
         # port déjà utilisé : probablement le serveur est déjà lancé
         print(f"Le port {ns.port} est déjà utilise ({exc}).")
         if ns.open:
-            print(f"Ouverture du dashboard deja lance : {url}")
-            webbrowser.open(url)
-            return 0
+            try:
+                # ne pas ouvrir la page d'un autre programme qui occuperait le port
+                running = _http_json(f"http://127.0.0.1:{ns.port}/api/health", 3).get("ok") is True
+            except Exception:
+                running = False
+            if running:
+                print(f"Ouverture du dashboard deja lance : {url}")
+                webbrowser.open(url)
+                return 0
         return 1
     rebuild_active_js()
-    httpd6 = None
-    try:
-        httpd6 = DashboardServerV6(("::1", ns.port), DashboardHandler)
+    if httpd6 is not None:
         threading.Thread(target=httpd6.serve_forever, name="dashboard-v6", daemon=True).start()
-    except OSError:
-        httpd6 = None
     atexit.register(stop_tunnel)
     with LOCK:
         index = ensure_index()
