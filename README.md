@@ -53,6 +53,7 @@ orange selected).
 - **Application administrator**: all panels, **Accounts** panel (create/edit/delete accounts, assign
   allowed panels, promote to application administrator), import/change saves locally, site management.
   The **first account created on a fresh install automatically becomes application administrator**.
+  It must be created on the host machine: sign-up from the public URL is refused until then.
 - **Normal account**: only its assigned panels (default: all standard panels).
 - **Panel administrator**: a normal account that generates a share code in **Sharing** becomes
   administrator of its own panel (list of members, remove members) — it is **not** an application

@@ -1284,7 +1284,7 @@ def api_login(req: dict) -> tuple[int, dict]:
     return 401, {"ok": False, "error": "Identifiant ou mot de passe incorrect."}
 
 
-def api_register(req: dict) -> tuple[int, dict]:
+def api_register(req: dict, public: bool) -> tuple[int, dict]:
     username = (req.get("username") or "").strip()
     password = req.get("password") or ""
     if not re.match(r"^[A-Za-z0-9_. -]{3,32}$", username):
@@ -1296,6 +1296,8 @@ def api_register(req: dict) -> tuple[int, dict]:
         if any(u.get("username", "").lower() == username.lower() for u in data["users"]):
             return 409, {"ok": False, "error": "Cet identifiant est déjà pris."}
         first = len(data["users"]) == 0
+        if first and public:
+            return 403, {"ok": False, "error": "Le premier compte (administrateur) doit être créé depuis la machine qui héberge le dashboard."}
         u = {"id": "u-" + secrets.token_hex(6), "username": username, "pw": _hash_password(password),
              "role": "app_admin" if first else "user",
              "tabs": list(ALL_TABS) if first else list(DEFAULT_TABS), "panelRole": None, "panelOwner": None,
@@ -1508,6 +1510,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         # tout /assets/... (CSS, JS, données du dashboard, carte, icônes) sauf les listings de dossier
         return p.startswith("/assets/") and not p.endswith("/")
 
+    def _data_denied(self) -> bool:
+        """Vrai si la requête vise les données du dashboard sans connexion."""
+        # comparer le fichier réellement servi : l'URL peut l'écrire autrement (%64ata, //data, DATA)
+        target = Path(self.translate_path(self.path)).resolve()
+        return target.is_relative_to(ACTIVE_JS.parent.resolve()) and not self._auth()["authenticated"]
+
     def _deny_public(self):
         try:
             length = int(self.headers.get("Content-Length", "0") or 0)
@@ -1634,17 +1642,14 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             self._json(200, {"ok": True} if self._is_public() else {"ok": True, "root": str(ROOT)})
             return
-        if path.startswith("/assets/data/") and not self._auth()["authenticated"]:
-            self.send_error(404, "Not found")
-            return
-        if self._is_public() and not self._public_static_allowed(path):
+        if (self._is_public() and not self._public_static_allowed(path)) or self._data_denied():
             self.send_error(404, "Not found")
             return
         super().do_GET()
 
     def do_HEAD(self):
         path = urllib.parse.urlsplit(self.path).path
-        if self._is_public() and not self._public_static_allowed(path):
+        if (self._is_public() and not self._public_static_allowed(path)) or self._data_denied():
             self.send_error(404, "Not found")
             return
         super().do_HEAD()
@@ -1663,7 +1668,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             try:
                 body = self._read_body(MAX_UPLOAD) or b""
                 req = json.loads(body.decode("utf-8") or "{}")
-                status, res = api_register(req)
+                status, res = api_register(req, self._is_public())
                 if status == 200:
                     tok = res.pop("token")
                     cookie = f"{SESSION_COOKIE}={urllib.parse.quote(tok)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
