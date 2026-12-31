@@ -2552,6 +2552,8 @@
     const poll = async () => {
       try {
         const r = await fetch('/api/state', { cache: 'no-store' });
+        // session expirée : index.html affiche la connexion et ne recharge pas app.js, donc pas de boucle
+        if (r.status === 401) { location.reload(); return; }
         const j = await r.json();
         if (!j || !j.ok) return;
         if (generation == null) generation = j.generation;
