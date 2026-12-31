@@ -1,0 +1,75 @@
+# Changelog
+
+## v2.0.0 — Internationalisation and public repository
+
+- Interface translations: **English, Spanish, German** (language selector in the top bar and on the login screen; dictionary-based translator for the dashboard shell and dynamic content).
+- Repository documentation translated to English; public repository, history cleaned of any save data.
+- Previous releases with historical save archives removed.
+
+## v1.9.0 — Windows app requires login like the web app
+
+- No automatic local administrator: on `localhost` as on the public URL you must log in or sign up.
+- **Accounts** panel only for application administrators; local save import and activation reserved to them.
+- Normal accounts only see their assigned panels; panel administrators manage their own code and members.
+- Fresh install: the first registered account becomes application administrator.
+- Dashboard data files are only served after login, including locally.
+
+## v1.8.0 — Sign-up, application and panel roles
+
+- Public page with **Log in** and **Sign up** tabs (free creation of a normal account).
+- Roles: **application administrator** (all panels + accounts management), **normal account**, **panel administrator** (normal account sharing its own panel via code), **panel user** (normal account joining a panel with a code). Panel administrators are never application administrators.
+- Sharing window: my panel (code, members, removal), join a panel with a code, and receive saves from another dashboard (local).
+
+## v1.7.0 — Centered, opaque Accounts and Sharing windows
+
+- Accounts and Sharing dialogs open in the centre of the app with opaque background and border; two-column layout.
+
+## v1.6.0 — Dashboard sharing by code
+
+- **Sharing** button: generate a code (`NARV-XXXX-XXXX`) for the followed session, revoke it.
+- A guest dashboard (address + code) receives all saves of the session (latest displayed immediately, older ones listed in the comparator and downloaded on demand).
+- Every 10 seconds the guest checks for a new owner save, downloads and displays it automatically.
+
+## v1.5.0 — Native .NET (WebView2) application replacing pywebview
+
+- New `NarvaloDashboard.exe` written in C# WinForms + WebView2 (self-contained .NET 8), no more pythonnet/pywebview dependency.
+- Launches `server/NarvaloServer.exe`, waits for readiness, shows the dashboard, stops the server on close.
+
+## v1.4.0 — Windowed app and per-panel accounts
+
+- True native application window (WebView2).
+- Public URL login screen; data and scripts loaded only after login; each account only sees its allowed panels; administrator sees everything.
+- **Accounts** button on the local machine: create, edit, delete accounts, tick allowed panels.
+
+## v1.3.0 — Windows application and moving trains
+
+- `NarvaloDashboard.exe` launcher.
+- Map **Trains** button: trains travel along rails, station to station, according to their timetables (computed animation).
+
+## v1.2.0 — Save folder tracking and planner
+
+- No save data in the repository or archives; server reads the game's save folder.
+- Saves grouped by session; **Follow** shows the most recent one and updates automatically when a new save appears.
+- Compare presets "second-to-last → last" and "first → last"; free choice among all saves.
+- **Planner** tab: target rate for a recipe → machines per stage, power, raw resources, 250 % overclocking.
+
+## v1.1.1 — 3D diagnostic badges
+
+- Badge outline colours: green (producing, no issue), red (not producing), orange (measured warning), neon blue (idle, no alert).
+- Belt lifts are no longer treated as dead ends; estimates no longer colour badges.
+
+## v1.1.0 — Inventory, industrial hubs, physical network and bottlenecks
+
+- Inventory search across storage locations.
+- Hub ranking (production, power, idle machines, imported resources, surplus, storage).
+- Physical network tracking (belt ports, conveyor chains, splitters/mergers, pipe networks) with "Supplied by", "Supplies", "Network in 3D".
+- Diagnostics: unconnected inputs/outputs, dead-end outputs, estimated under-supply and over-production, full storages, ranked recommendations.
+
+## v1.0.0 — Dashboard, map, 3D view and analyses
+
+- Overview, power, resources tabs; builds map with layers, search and filters.
+- 3D zone view with floor slider, exploded view, walls, real rotations, stylised machines, resource badges, striped cables.
+- Local `.sav` import with multiple saves and error diagnostics; temporary read-only public URL.
+- Diagnostics, production flows, power simulator, trains & drones, save comparator.
+
+Earlier history (v0.x) was not tracked.

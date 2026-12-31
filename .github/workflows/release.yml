@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer l'archive
+        run: |
+          version="${GITHUB_REF_NAME}"
+          staging="Narvalo-Dashboard-$version"
+          mkdir -p "$staging/tools" "$staging/data/saves"
+          cp index.html README.md CHANGELOG.md "Ouvrir le dashboard.bat" "Ouvrir le dashboard (public).bat" "$staging"
+          cp -r assets scripts "$staging"
+          # aucune donnée de sauvegarde n'est publiée : le serveur la régénère depuis le dossier de sauvegardes du jeu
+          rm -f "$staging"/assets/data/dashboard-data.js "$staging"/assets/data/dashboard-data.json
+          zip -r -q "$staging.zip" "$staging"
+          sha256sum "$staging.zip" > "$staging.zip.sha256"
+
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Narvalo Dashboard ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          files: |
+            Narvalo-Dashboard-*.zip
+            Narvalo-Dashboard-*.zip.sha256

@@ -1,0 +1,51 @@
+# Sauvegardes Satisfactory (fichiers personnels) et journaux
+data/saves/*/save.sav
+data/saves/_failed/
+data/*.log
+data/*.err.log
+data/public_url.txt
+data/cf_*
+data/test_url.txt
+
+# Exécutables tiers téléchargés (non versionnés : trop volumineux)
+tools/*.exe
+tools/*.zip
+tools/*.download.exe
+tools/tunnel_key*
+
+# Bibliothèques et caches
+__pycache__/
+*.pyc
+scripts/libs/__pycache__/
+.vscode/
+.idea/
+data/saves/server.log
+
+
+# Aucune donnée de sauvegarde personnelle n'est versionnée (le serveur la régénère localement)
+data/saves/*
+!data/saves/.gitkeep
+
+
+# Données générées par le serveur à partir du dossier de sauvegardes (jamais versionnées)
+assets/data/dashboard-data.js
+assets/data/dashboard-data.json
+data/config.json
+data/cache/
+
+
+# Exécutable généré
+build/
+dist/
+*.spec
+
+
+data/accounts.json
+
+
+tools/NarvaloApp/bin/
+tools/NarvaloApp/obj/
+
+
+data/remotes.json
+

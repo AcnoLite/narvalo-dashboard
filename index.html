@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Narvalo · Dashboard d'usine — Satisfactory</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z' fill='%23131c26' stroke='%23ff8a1f' stroke-width='2.4'/%3E%3Cpath d='M20 9.5 28.8 14.6v10.8L20 30.5l-8.8-5.1V14.6L20 9.5Z' fill='%23ff8a1f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="38" height="38">
+          <path d="M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z" fill="none" stroke="currentColor" stroke-width="2.4"/>
+          <path d="M20 9.5 28.8 14.6v10.8L20 30.5l-8.8-5.1V14.6L20 9.5Z" fill="currentColor" opacity=".9"/>
+          <circle cx="20" cy="20" r="3.2" fill="#0c1015"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-eyebrow">FICSIT · Suivi de production</div>
+        <h1>Narvalo <span class="brand-slash">/</span> Dashboard d'usine</h1>
+        <p id="save-subtitle" class="brand-sub">Chargement de la sauvegarde…</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Sections du dashboard">
+      <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="overview" id="tabbtn-overview">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6" fill="currentColor"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6" fill="currentColor" opacity=".55"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" fill="currentColor" opacity=".55"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6" fill="currentColor"/></svg>
+        Vue d'ensemble
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="power" id="tabbtn-power">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M13.2 2 4.6 13.4h6L9.6 22l9.8-12.4h-6.6L13.2 2Z" fill="currentColor"/></svg>
+        Électricité
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="resources" id="tabbtn-resources">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 2.2 21 7v10l-9 4.8L3 17V7l9-4.8Zm0 2.3L6 7.8v7.9l6 3.2 6-3.2V7.8l-6-3.3Z" fill="currentColor"/><path d="m12 7.2 4.2 2.3v4.6L12 16.4l-4.2-2.3V9.5L12 7.2Z" fill="currentColor" opacity=".6"/></svg>
+        Ressources
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="map" id="tabbtn-map">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 2.2c-3.9 0-7 3-7 6.8 0 5 7 12.8 7 12.8s7-7.8 7-12.8c0-3.8-3.1-6.8-7-6.8Zm0 9.4a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z" fill="currentColor"/></svg>
+        Carte des builds
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="diag" id="tabbtn-diag">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 2 1 21h22L12 2Zm0 5.2 7.3 12.8H4.7L12 7.2Zm-1 4.3v4h2v-4h-2Zm0 5v2h2v-2h-2Z" fill="currentColor"/></svg>
+        Diagnostic
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="flows" id="tabbtn-flows">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 4h7v7H3V4Zm11 9h7v7h-7v-7ZM6.5 11v4h7.5v-2H8.5v-2h-2Z" fill="currentColor"/></svg>
+        Flux de production
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="sim" id="tabbtn-sim">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" fill="currentColor"/></svg>
+        Simulateur
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="logistics" id="tabbtn-logistics">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 4h16v11H4V4Zm2 2v7h12V6H6Zm1 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM4 19l-2 3h2l1.5-2h13L20 22h2l-2-3H4Z" fill="currentColor"/></svg>
+        Trains & drones
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="planner" id="tabbtn-planner">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 4h16v4H4V4Zm0 6h7v10H4v-10Zm9 0h7v4h-7v-4Zm0 6h7v4h-7v-4Z" fill="currentColor"/></svg>
+        Planificateur
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="compare" id="tabbtn-compare">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 5h7v14H4V5Zm9 0h7v14h-7V5ZM6 7v10h3V7H6Zm9 0v10h3V7h-3Z" fill="currentColor"/></svg>
+        Comparateur
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tabbtn-inventory">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 7h18v2H3V7Zm0 4h18v2H3v-2Zm0 4h18v2H3v-2Z" fill="currentColor"/></svg>
+        Inventaire
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="poles" id="tabbtn-poles">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 21V9l6 4V9l6 4V4h6v17H3Z" fill="currentColor"/></svg>
+        Pôles industriels
+      </button>
+    </nav>
+
+    <div class="topbar-meta">
+      <span class="meta-pill" id="meta-version">v60</span>
+      <span class="meta-pill meta-pill-soft" id="meta-playtime">— h de jeu</span>
+      <span class="meta-pill meta-pill-session" id="meta-session" hidden></span>
+      <span class="meta-pill meta-pill-user" id="meta-user" hidden></span>
+      <select class="lang-select" data-lang-select aria-label="Language" title="Language"></select>
+      <button class="btn btn-sm" id="btn-logout" type="button" hidden>Déconnexion</button>
+      <button class="btn btn-sm" id="btn-accounts" type="button" hidden>Comptes</button>
+      <button class="btn btn-sm" id="btn-share" type="button" hidden>Partage</button>
+      <span class="meta-date" id="meta-date"></span>
+    </div>
+
+    <button class="btn-import" id="btn-import" type="button" title="Importer une sauvegarde Satisfactory (.sav)">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3v10.2l3.6-3.6 1.4 1.4L12 16.6l-5-5.6 1.4-1.4 2.6 2.6V3h2ZM5 19v-4H3v5a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-5h-2v4H5Z" fill="currentColor"/></svg>
+      <span>Importer une save</span>
+    </button>
+  </header>
+
+  <!-- Écran de connexion (URL publique) -->
+  <div id="login-screen" class="login-screen" hidden>
+    <div class="login-card">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="30" height="30"><path d="M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z" fill="#131c26" stroke="#ff8a1f" stroke-width="2.4"/><path d="M20 9.5 28.8 14.6v10.8L20 30.5l-8.8-5.1V14.6L20 9.5Z" fill="#ff8a1f"/></svg>
+      </div>
+      <div class="eyebrow">Narvalo · Dashboard Satisfactory</div>
+      <select class="lang-select lang-select-login" data-lang-select aria-label="Language" title="Language"></select>
+      <div class="login-switch" role="tablist" aria-label="Connexion ou inscription">
+        <button type="button" class="login-tab is-active" id="login-tab-login" data-auth-tab="login">Connexion</button>
+        <button type="button" class="login-tab" id="login-tab-register" data-auth-tab="register">Inscription</button>
+      </div>
+      <form id="login-form" autocomplete="on">
+        <h2>Connexion</h2>
+        <p class="muted">Connectez-vous avec votre compte. L'administrateur de l'application ouvre tous les panneaux ; un compte normal accède à son panel ou à celui qu'il a rejoint.</p>
+        <label class="login-field"><span>Identifiant</span><input type="text" id="login-user" autocomplete="username" required></label>
+        <label class="login-field"><span>Mot de passe</span><input type="password" id="login-pass" autocomplete="current-password" required></label>
+        <div id="login-error" class="import-status import-status-error" hidden></div>
+        <button class="btn btn-primary login-btn" type="submit" id="login-submit">Se connecter</button>
+      </form>
+      <form id="register-form" hidden autocomplete="on">
+        <h2>Créer un compte</h2>
+        <p class="muted">Un compte normal vous donne accès au dashboard. Pour partager votre propre panel, générez ensuite un code dans « Partage » : vous en devenez administrateur (sans être administrateur de l'application).</p>
+        <label class="login-field"><span>Identifiant</span><input type="text" id="reg-user" autocomplete="username" required></label>
+        <label class="login-field"><span>Mot de passe (4 caractères minimum)</span><input type="password" id="reg-pass" autocomplete="new-password" required></label>
+        <label class="login-field"><span>Confirmer le mot de passe</span><input type="password" id="reg-pass2" autocomplete="new-password" required></label>
+        <div id="register-error" class="import-status import-status-error" hidden></div>
+        <button class="btn btn-primary login-btn" type="submit" id="register-submit">S'inscrire</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Partage par code : partager sa partie ou rejoindre le dashboard d'un autre -->
+  <div id="share-modal" class="modal" hidden>
+    <div class="modal-card accounts-card" role="dialog" aria-modal="true" aria-labelledby="share-title">
+      <div class="modal-head">
+        <div><div class="eyebrow">Partage</div><h3 id="share-title">Partager ma partie / accéder à un autre dashboard</h3></div>
+        <button class="btn btn-sm" id="share-close" type="button">Fermer</button>
+      </div>
+      <div class="accounts-body">
+        <div class="account-form">
+          <div class="saves-head"><span>1. Mon panel — partager / devenir administrateur du panel</span></div>
+          <p class="muted an-small" id="share-panel-role"></p>
+          <div id="share-owner-code" class="share-code-box"><span class="muted">Aucun code actif.</span></div>
+          <div class="account-actions">
+            <button class="btn btn-primary btn-sm" id="share-create" type="button">Générer mon code de panel</button>
+            <button class="btn btn-sm" id="share-revoke" type="button" hidden>Révoquer le code</button>
+          </div>
+          <p class="muted an-small">Le code donne accès à toutes les sauvegardes de la partie suivie et à chaque nouvelle sauvegarde. Celui qui partage devient <strong>administrateur de son panel</strong> ; celui qui l'utilise en devient <strong>utilisateur</strong>. Aucun des deux n'est administrateur de l'application.</p>
+          <div id="share-members" class="accounts-list"></div>
+          <p class="muted an-small" id="share-owner-url"></p>
+        </div>
+        <div class="account-form">
+          <div class="saves-head"><span>2. Rejoindre un panel avec un code</span></div>
+          <p class="muted an-small">Saisissez le code reçu : vous devenez utilisateur du panel de cette personne.</p>
+          <label class="login-field"><span>Code d'accès reçu</span><input type="text" id="panel-code" placeholder="NARV-XXXX-XXXX" autocomplete="off"></label>
+          <div class="account-actions"><button class="btn btn-primary btn-sm" id="panel-join" type="button">Rejoindre ce panel</button></div>
+          <div id="panel-status" class="import-status" hidden></div>
+          <div id="share-remote-box" hidden>
+            <div class="saves-head" style="margin-top:12px"><span>3. Recevoir les sauvegardes d'un autre dashboard (local)</span></div>
+            <label class="login-field"><span>Adresse de son dashboard</span><input type="text" id="remote-url" placeholder="https://exemple.tunnelmole.net" autocomplete="off"></label>
+            <label class="login-field"><span>Code d'accès reçu</span><input type="text" id="remote-code" placeholder="NARV-XXXX-XXXX" autocomplete="off"></label>
+            <div class="account-actions"><button class="btn btn-primary btn-sm" id="remote-connect" type="button">Recevoir ses sauvegardes</button></div>
+            <div id="remote-status" class="import-status" hidden></div>
+            <div id="remotes-list" class="accounts-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gestion des comptes (machine locale uniquement) -->
+  <div id="accounts-modal" class="modal" hidden>
+    <div class="modal-card accounts-card" role="dialog" aria-modal="true" aria-labelledby="accounts-title">
+      <div class="modal-head">
+        <div><div class="eyebrow">Administration</div><h3 id="accounts-title">Comptes et accès aux panneaux</h3></div>
+        <button class="btn btn-sm" id="accounts-close" type="button">Fermer</button>
+      </div>
+      <div class="accounts-body">
+        <div class="accounts-list-wrap">
+          <div class="saves-head"><span>Comptes existants</span><span class="side-count" id="accounts-count"></span></div>
+          <div id="accounts-list" class="accounts-list"></div>
+        </div>
+        <form id="account-form" class="account-form">
+          <div class="saves-head"><span id="account-form-title">Nouveau compte</span></div>
+          <input type="hidden" id="acc-id">
+          <label class="login-field"><span>Identifiant</span><input type="text" id="acc-username" required autocomplete="off"></label>
+          <label class="login-field"><span>Mot de passe <em id="acc-pass-hint" class="muted an-small">(laisser vide pour ne pas le changer)</em></span><input type="password" id="acc-password" autocomplete="new-password"></label>
+          <label class="login-field"><span>Rôle</span>
+            <select id="acc-role"><option value="user">Utilisateur / propriétaire de panel (panneaux choisis)</option><option value="app_admin">Administrateur de l'application (tous les panneaux + comptes)</option></select>
+          </label>
+          <div class="saves-head"><span>Panneaux autorisés</span><span class="side-count"><button class="link-btn" type="button" id="acc-all">Tout cocher</button> · <button class="link-btn" type="button" id="acc-none">Tout décocher</button></span></div>
+          <div id="acc-tabs" class="acc-tabs"></div>
+          <div id="account-status" class="import-status" hidden></div>
+          <div class="account-actions">
+            <button class="btn btn-primary" type="submit">Enregistrer le compte</button>
+            <button class="btn" type="button" id="acc-reset">Effacer le formulaire</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <main class="main" id="main">
+    <!-- ============================== VUE D'ENSEMBLE ============================== -->
+    <section class="tab-panel is-active" id="tab-overview" role="tabpanel" aria-labelledby="tabbtn-overview">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Vue d'ensemble</div>
+          <h2>L'usine en un coup d'œil</h2>
+          <p class="page-sub">Production électrique, consommation de l'usine et principaux postes de dépense, calculés depuis les <strong>3 138 composants électriques</strong> et les <strong>268 machines de transformation en production</strong> de la sauvegarde.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" data-goto="power">Voir l'électricité</button>
+          <button class="btn" data-goto="map">Ouvrir la carte</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="ov-kpis"></div>
+
+      <div class="grid-12">
+        <div class="panel span-4 ov-mix">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Mix électrique</div>
+              <h3>Origine de la production</h3>
+            </div>
+            <span class="badge badge-soft" id="ov-sources-count">—</span>
+          </div>
+          <div class="donut-wrap" id="ov-mix-donut"></div>
+          <div class="legend-list" id="ov-mix-legend"></div>
+        </div>
+
+        <div class="panel span-5 ov-top">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Points chauds</div>
+              <h3>Top 10 des consommateurs</h3>
+            </div>
+            <span class="badge badge-soft">MW moyens &amp; totaux</span>
+          </div>
+          <div class="bar-list" id="ov-top-consumers"></div>
+        </div>
+
+        <div class="panel span-3 ov-stats">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Santé de l'usine</div>
+              <h3>Chiffres clés</h3>
+            </div>
+          </div>
+          <div class="stat-list" id="ov-factory-stats"></div>
+          <div class="quick-links">
+            <button class="quick-link" data-goto="resources"><span>Voir les ressources</span><span>→</span></button>
+            <button class="quick-link" data-goto="map"><span>Explorer les pôles</span><span>→</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-12">
+        <div class="panel span-7">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Répartition</div>
+              <h3>Consommation par catégorie de machines</h3>
+            </div>
+            <span class="badge badge-soft" id="ov-cat-total">—</span>
+          </div>
+          <div class="stacked-bar" id="ov-cat-bar"></div>
+          <div class="cat-cards" id="ov-cat-legend"></div>
+        </div>
+        <div class="panel span-5">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Carte</div>
+              <h3>Principaux pôles industriels</h3>
+            </div>
+            <button class="btn btn-ghost btn-sm" data-goto="map">Toute la carte →</button>
+          </div>
+          <div class="cluster-list" id="ov-clusters"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== ÉLECTRICITÉ ============================== -->
+    <section class="tab-panel" id="tab-power" role="tabpanel" aria-labelledby="tabbtn-power">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Électricité</div>
+          <h2>Production, consommation &amp; moyenne par machine</h2>
+          <p class="page-sub">Sortie des générateurs (<code>mDynamicProductionCapacity</code>) et entrée réelle des consommateurs (<code>mTargetConsumption</code>), relevées à l'instant de la sauvegarde. Chaque type est regroupé avec sa moyenne par machine et son total.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-goto="resources">Consommation des ressources</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid kpi-grid-6" id="pw-kpis"></div>
+
+      <div class="grid-12">
+        <div class="panel span-4">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Output</div>
+              <h3>Mix de production</h3>
+            </div>
+          </div>
+          <div class="donut-wrap" id="pw-mix-donut"></div>
+          <div class="legend-list" id="pw-mix-legend"></div>
+        </div>
+
+        <div class="panel span-4">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Input / Output</div>
+              <h3>Bilan de puissance</h3>
+            </div>
+            <span class="badge badge-green" id="pw-balance-badge">—</span>
+          </div>
+          <div id="pw-balance"></div>
+          <div class="mini-stats" id="pw-network-stats"></div>
+        </div>
+
+        <div class="panel span-4">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Input</div>
+              <h3>Répartition de la consommation</h3>
+            </div>
+          </div>
+          <div class="donut-wrap" id="pw-cat-donut"></div>
+          <div class="legend-list" id="pw-cat-legend"></div>
+        </div>
+      </div>
+
+      <div class="grid-12">
+        <div class="panel span-5">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Points chauds</div>
+              <h3>Top 10 des consommateurs</h3>
+            </div>
+            <span class="badge badge-soft">Input total</span>
+          </div>
+          <div class="bar-list" id="pw-top-consumers"></div>
+        </div>
+        <div class="panel span-7">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Lecture rapide</div>
+              <h3>À retenir sur le réseau</h3>
+            </div>
+            <span class="badge badge-soft">Instantané sauvegarde</span>
+          </div>
+          <div class="insight-list" id="pw-insights"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head panel-head-wrap">
+          <div>
+            <div class="eyebrow">Détail par type de machine</div>
+            <h3>Tableau Output / Input</h3>
+          </div>
+          <div class="table-tools">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.7 13.3l4.3 4.3 1.4-1.4-4.3-4.3A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z" fill="currentColor"/></svg>
+              <input type="search" id="pw-search" placeholder="Filtrer un type de machine…" autocomplete="off">
+            </div>
+            <div class="chips" id="pw-filter"></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="pw-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="name">Machine</th>
+                <th>Catégorie</th>
+                <th class="num sortable" data-sort="count">Nb</th>
+                <th class="num sortable" data-sort="active">Actives</th>
+                <th class="num sortable" data-sort="avgInputMax" title="Consommation de fonctionnement au réglage actuel (recette, horloge, Somersloops). Tri par maximum.">Conso min – max / machine</th>
+                <th class="num sortable" data-sort="totalInputMax" title="Somme des consommations min et max de toutes les machines du type si elles fonctionnaient. Tri par maximum.">Conso min – max totale</th>
+                <th class="num sortable" data-sort="totalInput" title="Consommation réellement relevée dans la sauvegarde (0,1 MW de veille à l'arrêt)">Conso actuelle</th>
+                <th class="num sortable" data-sort="totalOutput">Prod. totale</th>
+                <th class="num">Carte</th>
+              </tr>
+            </thead>
+            <tbody id="pw-tbody"></tbody>
+            <tfoot id="pw-tfoot"></tfoot>
+          </table>
+        </div>
+        <p class="table-note"><strong>Conso min – max</strong> : consommation de fonctionnement au réglage actuel de chaque machine (recette configurée, horloge, Somersloops), si elle tournait. Pour les machines à puissance variable — <strong>accélérateur de particules</strong>, <strong>convertisseur</strong>, <strong>encodeur quantique</strong> — la puissance oscille entre le minimum et le maximum pendant le cycle ; pour les autres, min = max. <strong>Conso actuelle</strong> est celle relevée dans la sauvegarde (0,1 MW de veille à l'arrêt, d'où l'intérêt du max pour les accélérateurs). Les valeurs sont en MW. Les <strong>drop pods</strong> (sites de crash) ne sont pas des machines d'usine : leurs composants électriques résiduels sont exclus du bilan.</p>
+      </div>
+    </section>
+
+    <!-- ============================== RESSOURCES ============================== -->
+    <section class="tab-panel" id="tab-resources" role="tabpanel" aria-labelledby="tabbtn-resources">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Ressources</div>
+          <h2>Ce que l'usine consomme… et ce qu'elle produit</h2>
+          <p class="page-sub">Débits calculés pour les <strong>268 machines de transformation en production</strong> : ingrédients consommés selon la recette active, l'horloge et le bonus de production. Les carburants et l'eau des générateurs actifs sont ajoutés à part.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-goto="power">Voir l'électricité</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="rs-kpis"></div>
+
+      <div class="grid-12">
+        <div class="panel span-7 rs-top-panel">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Top consommation</div>
+              <h3>Les ressources les plus avalées</h3>
+            </div>
+            <span class="badge badge-soft" id="rs-top-badge">Débit total / min</span>
+          </div>
+          <div class="two-col-bars" id="rs-top-bars"></div>
+        </div>
+        <div class="panel span-5">
+          <div class="panel-head">
+            <div>
+              <div class="eyebrow">Générateurs</div>
+              <h3>Carburants &amp; eau</h3>
+            </div>
+            <span class="badge badge-pink" id="rs-gen-count">—</span>
+          </div>
+          <div class="gen-fuel-list" id="rs-gen-fuels"></div>
+          <p class="table-note table-note-tight">Estimation à partir de l'énergie des carburants et de la puissance produite actuelle. L'eau est comptée à 0,6 m³/min par MW (charbon) et 0,096 m³/min par MW (nucléaire).</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head panel-head-wrap">
+          <div>
+            <div class="eyebrow">Détail par ressource</div>
+            <h3>Consommation de chaque ressource</h3>
+          </div>
+          <div class="table-tools">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.7 13.3l4.3 4.3 1.4-1.4-4.3-4.3A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z" fill="currentColor"/></svg>
+              <input type="search" id="rs-search" placeholder="Filtrer une ressource…" autocomplete="off">
+            </div>
+            <div class="chips" id="rs-filter"></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="rs-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="name">Ressource</th>
+                <th>Type</th>
+                <th class="num sortable" data-sort="total">Consommation totale</th>
+                <th class="num sortable" data-sort="factories">dont usines</th>
+                <th class="num sortable" data-sort="generators">dont générateurs</th>
+                <th class="num sortable" data-sort="produced">Production par recettes</th>
+              </tr>
+            </thead>
+            <tbody id="rs-tbody"></tbody>
+            <tfoot id="rs-tfoot"></tfoot>
+          </table>
+        </div>
+        <p class="table-note">Unités : <strong>u/min</strong> pour les solides, <strong>m³/min</strong> pour les liquides et gaz. La colonne « Production par recettes » additionne les sorties des recettes actives et les sous-produits des générateurs (ex. déchets d'uranium) ; <strong>l'extraction minière et le pompage ne sont pas comptés</strong>. Les barres sont à l'échelle au sein de chaque unité.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head panel-head-wrap">
+          <div>
+            <div class="eyebrow">Chaîne de production</div>
+            <h3>Détail des recettes actives</h3>
+          </div>
+          <div class="table-tools">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.7 13.3l4.3 4.3 1.4-1.4-4.3-4.3A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z" fill="currentColor"/></svg>
+              <input type="search" id="rc-search" placeholder="Filtrer une recette ou une machine…" autocomplete="off">
+            </div>
+            <div class="chips" id="rc-filter"></div>
+          </div>
+        </div>
+        <div class="table-wrap table-scroll">
+          <table class="data-table" id="rc-table">
+            <thead>
+              <tr>
+                <th>Recette</th>
+                <th>Machine</th>
+                <th class="num">Nb</th>
+                <th class="num" title="Cycles de recette par minute, additionnés pour toutes les machines de cette ligne">Cycles / min</th>
+                <th>Entrées / min</th>
+                <th>Sorties / min</th>
+              </tr>
+            </thead>
+            <tbody id="rc-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-note">Un cycle correspond à la durée de base de la recette ; l'horloge (potentiel) et le bonus de production (Somersloop, badge ×2) modifient les débits. Le bonus double les sorties sans augmenter les entrées.</p>
+      </div>
+    </section>
+
+    <!-- ============================== DIAGNOSTIC ============================== -->
+    <section class="tab-panel" id="tab-diag" role="tabpanel" aria-labelledby="tabbtn-diag">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Diagnostic</div>
+          <h2>Ce qui ne fonctionne pas dans l'usine</h2>
+          <p class="page-sub" id="diag-sub">Analyse des machines, des générateurs et du réseau électrique à partir de l'état enregistré dans la sauvegarde.</p>
+        </div>
+      </div>
+      <div class="kpi-grid kpi-grid-6" id="diag-kpis"></div>
+      <div class="panel">
+        <div class="panel-head"><div><div class="eyebrow">Recommandations</div><h3>Par où commencer</h3></div></div>
+        <div id="diag-advice" class="an-advice-list"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div><div class="eyebrow">Détail</div><h3>Machines concernées</h3></div>
+          <div class="an-tools">
+            <input type="search" id="diag-search" placeholder="Filtrer par machine ou recette…" autocomplete="off">
+            <button class="btn btn-sm" id="diag-map" type="button">Voir sur la carte</button>
+            <button class="btn btn-sm" id="diag-3d" type="button">Voir en 3D</button>
+          </div>
+        </div>
+        <div class="an-chips" id="diag-chips"></div>
+        <div class="table-wrap table-scroll">
+          <table class="data-table">
+            <thead><tr><th>Problème</th><th>Machine</th><th>Recette / carburant</th><th class="num">Productivité</th><th class="num">Impact estimé</th><th>Position</th></tr></thead>
+            <tbody id="diag-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-note" id="diag-note"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><div class="eyebrow">Réseau électrique</div><h3>Circuits</h3></div><span class="badge badge-soft" id="diag-circuit-count"></span></div>
+        <div class="table-wrap table-scroll">
+          <table class="data-table">
+            <thead><tr><th>Circuit</th><th class="num">Production</th><th class="num">Consommation</th><th class="num">Charge</th><th class="num">Générateurs</th><th class="num">Batteries</th><th>Principaux consommateurs</th></tr></thead>
+            <tbody id="diag-circuits"></tbody>
+          </table>
+        </div>
+        <p class="table-note">Un circuit sans production propre est alimenté depuis un autre circuit par un interrupteur ou une locomotive ; sa charge n'est donc pas une surcharge.</p>
+      </div>
+    </section>
+
+    <!-- ============================== FLUX ============================== -->
+    <section class="tab-panel" id="tab-flows" role="tabpanel" aria-labelledby="tabbtn-flows">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Flux de production</div>
+          <h2>D'où vient un produit, où va-t-il ?</h2>
+          <p class="page-sub">Choisissez un produit : le graphe remonte ses ingrédients jusqu'aux matières premières et montre ce qui le consomme. Cliquez sur un produit pour le suivre.</p>
+        </div>
+        <div class="head-actions">
+          <select id="flow-select" aria-label="Produit à analyser"></select>
+          <button class="btn btn-sm" id="flow-map" type="button">Voir les machines sur la carte</button>
+        </div>
+      </div>
+      <div class="an-chips" id="flow-summary"></div>
+      <div class="flow-cols" id="flow-graph"></div>
+      <p class="table-note">Les débits sont ceux des recettes actives (horloge et bonus compris). L'extraction (mineurs, pompes) n'est pas une recette : les matières premières apparaissent comme « brut ». Les liens réels par tapis entre deux machines précises ne sont pas encore représentés.</p>
+    </section>
+
+    <!-- ============================== SIMULATEUR ============================== -->
+    <section class="tab-panel" id="tab-sim" role="tabpanel" aria-labelledby="tabbtn-sim">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Simulateur énergétique</div>
+          <h2>Tester un scénario sans toucher à la sauvegarde</h2>
+          <p class="page-sub">Activez ou désactivez des groupes de générateurs, ajoutez des unités, changez la charge : le bilan se recalcule instantanément.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-sm" id="sim-reset" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <div class="grid-12">
+        <div class="panel span-7">
+          <div class="panel-head"><div><div class="eyebrow">Générateurs</div><h3>Parcs de production</h3></div></div>
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Générateur</th><th class="num">Présents</th><th class="num">Actifs</th><th class="num">MW / unité</th><th>Scénario</th><th class="num">Ajouter</th><th class="num">Production</th></tr></thead>
+              <tbody id="sim-sources"></tbody>
+            </table>
+          </div>
+          <div class="an-tools sim-load">
+            <span>Charge de l'usine :</span>
+            <label><input type="radio" name="sim-load" value="now" checked> actuelle</label>
+            <label><input type="radio" name="sim-load" value="max"> tout le parc au maximum</label>
+            <label><input type="radio" name="sim-load" value="custom"> personnalisée</label>
+            <input type="number" id="sim-custom" min="0" step="1000" value="0" aria-label="Charge personnalisée en MW"> MW
+          </div>
+        </div>
+        <div class="panel span-5">
+          <div class="panel-head"><div><div class="eyebrow">Résultat</div><h3>Bilan du scénario</h3></div><span class="badge" id="sim-status"></span></div>
+          <div class="kpi-grid kpi-grid-2" id="sim-kpis"></div>
+          <div class="an-notes" id="sim-notes"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== LOGISTIQUE ============================== -->
+    <section class="tab-panel" id="tab-logistics" role="tabpanel" aria-labelledby="tabbtn-logistics">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Logistique</div>
+          <h2>Trains et drones</h2>
+          <p class="page-sub" id="logi-sub">Horaires, gares, véhicules et liaisons de drones lus dans la sauvegarde.</p>
+        </div>
+        <div class="head-actions"><button class="btn btn-sm" id="logi-map" type="button">Voir sur la carte</button></div>
+      </div>
+      <div class="kpi-grid kpi-grid-6" id="logi-kpis"></div>
+      <div class="grid-12">
+        <div class="panel span-7">
+          <div class="panel-head"><div><div class="eyebrow">Ferroviaire</div><h3>Horaires</h3></div></div>
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Ligne</th><th>Gares desservies</th><th class="num">Trains</th><th></th></tr></thead>
+              <tbody id="logi-lines"></tbody>
+            </table>
+          </div>
+          <p class="table-note" id="logi-trains-note"></p>
+        </div>
+        <div class="panel span-5">
+          <div class="panel-head"><div><div class="eyebrow">Drones</div><h3>Liaisons</h3></div></div>
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Station</th><th>Liaison</th><th class="num">Derniers voyages</th><th>Carburant</th></tr></thead>
+              <tbody id="logi-drones"></tbody>
+            </table>
+          </div>
+          <p class="table-note">Une station sans liaison n'envoie ni ne reçoit rien. Le nombre de voyages est celui mémorisé par la sauvegarde.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== PLANIFICATEUR ============================== -->
+    <section class="tab-panel" id="tab-planner" role="tabpanel" aria-labelledby="tabbtn-planner">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Planificateur</div>
+          <h2>Combien de machines pour un objectif de production ?</h2>
+          <p class="page-sub">Choisissez une recette et un débit à produire : le plan détaille chaque étage, les machines, la puissance et les matières premières nécessaires.</p>
+        </div>
+        <div class="head-actions an-tools">
+          <select id="plan-recipe" aria-label="Recette"></select>
+          <input type="number" id="plan-rate" min="1" step="10" value="120" aria-label="Débit visé par minute">
+          <label class="sim-load" style="margin:0"><input type="checkbox" id="plan-overclock"> surcadencage 250 %</label>
+          <button class="btn btn-sm" id="plan-flows" type="button">Voir le flux dans le graphe</button>
+        </div>
+      </div>
+      <div class="kpi-grid kpi-grid-4" id="plan-kpis"></div>
+      <div class="panel">
+        <div class="table-wrap table-scroll">
+          <table class="data-table">
+            <thead><tr><th>Étage</th><th>Recette</th><th>Machine</th><th class="num">Machines</th><th class="num">Puissance</th><th>Entrées / min</th><th>Sorties / min</th></tr></thead>
+            <tbody id="plan-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-note">Machines = débit nécessaire ÷ production d'une machine à 100 %. Avec le surcadencage, une machine produit 2,5 fois plus pour une puissance multipliée par 3,4. Les matières premières (minerai, pétrole, eau…) sont à extraire ou à pomper en plus.</p>
+      </div>
+    </section>
+
+    <!-- ============================== COMPARATEUR ============================== -->
+    <section class="tab-panel" id="tab-compare" role="tabpanel" aria-labelledby="tabbtn-compare">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Comparateur</div>
+          <h2>Évolution entre deux sauvegardes</h2>
+          <p class="page-sub">Bâtiments ajoutés ou retirés, machines modifiées, production et électricité avant / après.</p>
+        </div>
+        <div class="head-actions an-compare-pick">
+          <div class="an-chips" id="cmp-presets"></div>
+          <select id="cmp-a" aria-label="Sauvegarde de référence"></select>
+          <span>→</span>
+          <select id="cmp-b" aria-label="Sauvegarde comparée"></select>
+          <button class="btn btn-primary btn-sm" id="cmp-run" type="button">Comparer</button>
+        </div>
+      </div>
+      <div id="cmp-body" class="cmp-body"><p class="muted an-empty">Choisissez deux sauvegardes puis cliquez sur « Comparer ».</p></div>
+    </section>
+
+    <!-- ============================== INVENTAIRE ============================== -->
+    <section class="tab-panel" id="tab-inventory" role="tabpanel" aria-labelledby="tabbtn-inventory">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Inventaire global</div>
+          <h2>Où sont stockées vos ressources ?</h2>
+          <p class="page-sub" id="inv-sub">Contenus des conteneurs, citernes, wagons, machines et générateurs, lus dans la sauvegarde.</p>
+        </div>
+        <div class="head-actions an-tools">
+          <input type="search" id="inv-search" list="inv-items" placeholder="Rechercher une ressource ou un emplacement…" autocomplete="off">
+          <datalist id="inv-items"></datalist>
+          <button class="btn btn-sm" id="inv-map" type="button">Voir sur la carte</button>
+        </div>
+      </div>
+      <div class="kpi-grid kpi-grid-6" id="inv-kpis"></div>
+      <div class="grid-12">
+        <div class="panel span-7">
+          <div class="panel-head"><div><div class="eyebrow">Emplacements</div><h3 id="inv-title">Tous les emplacements</h3></div></div>
+          <div class="an-chips" id="inv-chips"></div>
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Emplacement</th><th>Contenu</th><th class="num">Total</th><th>Pôle</th><th class="num">Position</th><th></th></tr></thead>
+              <tbody id="inv-tbody"></tbody>
+            </table>
+          </div>
+          <p class="table-note" id="inv-note"></p>
+        </div>
+        <div class="panel span-5">
+          <div class="panel-head"><div><div class="eyebrow">Réserves</div><h3>Ressources stockées</h3></div></div>
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Ressource</th><th class="num">Stock total</th><th class="num">Emplacements</th><th>Statut</th></tr></thead>
+              <tbody id="inv-items-tbody"></tbody>
+            </table>
+          </div>
+          <p class="table-note">« Carburant » : ressource utilisée par un générateur. « Sans consommateur » : aucune recette active ne l'utilise dans cette sauvegarde.</p>
+          <div class="panel-head"><div><div class="eyebrow">Par pôle</div><h3>Réserves par pôle industriel</h3></div></div>
+          <div id="inv-zones" class="an-zones"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== PÔLES INDUSTRIELS ============================== -->
+    <section class="tab-panel" id="tab-poles" role="tabpanel" aria-labelledby="tabbtn-poles">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Analyse des pôles industriels</div>
+          <h2>Qui produit quoi, et à quel coût ?</h2>
+          <p class="page-sub" id="poles-sub">Chaque pôle est classé selon sa production, sa consommation électrique, ses machines inactives et ses dépendances.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="table-wrap table-scroll">
+          <table class="data-table" id="poles-table">
+            <thead><tr>
+              <th class="sortable" data-sort="name">Pôle</th>
+              <th class="sortable num" data-sort="machines">Machines</th>
+              <th class="sortable num" data-sort="prodRate">Production</th>
+              <th class="sortable num" data-sort="consRate">Consommation</th>
+              <th class="sortable num" data-sort="power">Électricité consommée</th>
+              <th class="sortable num" data-sort="idle">Machines à l'arrêt</th>
+              <th class="sortable num" data-sort="imports">Ressources importées</th>
+              <th>Surplus non consommé</th>
+              <th class="sortable num" data-sort="stock">Stockage</th>
+              <th>Lecture</th>
+              <th></th>
+            </tr></thead>
+            <tbody id="poles-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-note">Les débits sont ceux des recettes configurées. Un surplus est une ressource produite dans le pôle mais ni consommée sur place ni stockée ; il peut être exporté par tapis, train ou drone, ce que le graphe de recettes ne voit pas. « Importées » : ressources nécessaires sans production dans le pôle.</p>
+      </div>
+    </section>
+
+    <!-- ============================== CARTE ============================== -->
+    <section class="tab-panel tab-panel-map" id="tab-map" role="tabpanel" aria-labelledby="tabbtn-map">
+      <div class="page-head page-head-map">
+        <div>
+          <div class="eyebrow">Carte des builds</div>
+          <h2>Votre usine, à l'échelle du monde</h2>
+          <p class="page-sub" id="map-subtitle">Chargement de la carte…</p>
+        </div>
+      </div>
+
+      <div class="map-layout">
+        <aside class="map-side">
+          <div class="map-search">
+            <div class="search-box search-box-dark">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.7 13.3l4.3 4.3 1.4-1.4-4.3-4.3A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z" fill="currentColor"/></svg>
+              <input type="search" id="map-search" placeholder="Localiser un type de machine…" autocomplete="off">
+            </div>
+            <button class="btn btn-primary btn-sm" id="map-search-btn" title="Localiser sur la carte">Aller</button>
+          </div>
+          <div id="map-filter-info" class="map-filter-info" hidden></div>
+
+          <div class="side-section">
+            <div class="side-title">
+              <span>Calques</span>
+              <span class="side-actions">
+                <button class="link-btn" id="map-all-layers">Tout</button>
+                <button class="link-btn" id="map-clean-layers">Épuré</button>
+              </span>
+            </div>
+            <div id="map-layers" class="layer-list"></div>
+          </div>
+
+          <div class="side-section">
+            <div class="side-title"><span>Pôles industriels</span><span class="side-count" id="map-cluster-count"></span></div>
+            <div id="map-clusters" class="map-clusters"></div>
+          </div>
+
+          <div class="side-section">
+            <div class="side-title"><span>Point sélectionné</span><button class="link-btn" id="map-clear-selection" hidden>Effacer</button></div>
+            <div id="map-selection" class="map-selection">
+              <p class="muted">Cliquez sur un point de la carte pour afficher la machine, sa recette et sa puissance.</p>
+            </div>
+          </div>
+        </aside>
+
+        <div class="map-stage" id="map-stage">
+          <canvas id="map-canvas" aria-label="Carte interactive des constructions Satisfactory"></canvas>
+          <div class="map-toolbar" role="group" aria-label="Contrôles de la carte">
+            <button class="map-btn" id="map-zoom-in" title="Zoom avant" aria-label="Zoom avant">+</button>
+            <button class="map-btn" id="map-zoom-out" title="Zoom arrière" aria-label="Zoom arrière">−</button>
+            <span class="map-sep"></span>
+            <button class="map-btn map-btn-text" id="map-fit-usine" title="Recadrer sur l'usine">Usine</button>
+            <button class="map-btn map-btn-text" id="map-fit-monde" title="Voir le monde entier">Monde</button>
+            <span class="map-sep"></span>
+            <button class="map-btn map-btn-text" id="map-select-3d" title="Tracer un rectangle sur la carte pour ouvrir la vue 3D de cette zone">3D</button>
+            <button class="map-btn map-btn-text" id="map-trains" title="Animer les trains le long des rails, gare après gare, selon leurs horaires">Trains</button>
+          </div>
+          <div class="map-status" id="map-status">Préparation de la carte…</div>
+          <div class="map-hint" id="map-hint">Molette : zoom · Glisser : déplacer · Survol : détails · Clic : épingler</div>
+          <div class="map-tooltip" id="map-tooltip" hidden></div>
+          <div class="map-compass" aria-hidden="true"><span>N</span><i></i></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>
+      <strong>Sources :</strong> sauvegarde <span id="foot-save">—</span> · Docs du jeu Satisfactory (<code>en-US.json</code> / <code>fr.json</code>) · carte du jeu géoréférencée.
+    </div>
+    <div>
+      <strong>Méthode :</strong> dashboard généré par <code>scripts/extract_dashboard.py</code> — données figées à l'instant de la sauvegarde, aucune donnée envoyée en ligne.
+    </div>
+  </footer>
+
+  <!-- ============================== MODALE D'IMPORT DE SAVE ============================== -->
+  <div class="modal-backdrop" id="import-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+      <button class="modal-close" id="import-close" type="button" aria-label="Fermer la fenêtre d'import">×</button>
+      <div class="eyebrow">Sauvegardes Satisfactory</div>
+      <h3 id="import-title">Importer une sauvegarde</h3>
+      <p class="modal-lead">Déposez un fichier <code>.sav</code> : le dashboard analyse la sauvegarde, recalcule l'électricité, les ressources et la carte, puis s'adapte automatiquement à cette save. Tout se passe <strong>localement</strong> sur cet ordinateur.</p>
+
+      <div class="dropzone" id="import-drop" tabindex="0" role="button" aria-label="Choisir ou déposer une sauvegarde .sav">
+        <input type="file" id="import-file" accept=".sav,application/octet-stream" hidden>
+        <div class="dropzone-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 3v10.2l3.6-3.6 1.4 1.4L12 16.6l-5-5.6 1.4-1.4 2.6 2.6V3h2ZM5 19v-4H3v5a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-5h-2v4H5Z" fill="currentColor"/></svg>
+        </div>
+        <div class="dropzone-title">Glissez votre sauvegarde ici <span>ou cliquez pour parcourir</span></div>
+        <div class="dropzone-sub">Fichier <code>.sav</code> · 5–50 Mo · conservé dans <code>data/saves/</code></div>
+      </div>
+      <div class="import-status" id="import-status" hidden></div>
+
+      <div class="saves-head">
+        <span>Parties suivies depuis le dossier de sauvegardes</span><span class="side-count" id="sessions-count"></span>
+      </div>
+      <div id="sessions-list" class="sessions-list"><p class="muted">Chargement des parties…</p></div>
+      <div class="saves-head">
+        <span>Saves importées</span>
+        <span class="side-count" id="saves-count"></span>
+      </div>
+      <div class="saves-list" id="saves-list">
+        <p class="muted">Chargement des sauvegardes…</p>
+      </div>
+      <p class="modal-note" id="import-note">L'import direct d'un fichier <code>.sav</code> utilise le serveur local du dashboard (<code>scripts/server.py</code>). En mode fichier simple, le dashboard reste consultable mais l'import est désactivé.</p>
+    </div>
+  </div>
+
+  <noscript>
+    <div class="noscript">Ce dashboard a besoin de JavaScript pour afficher les graphiques et la carte interactive.</div>
+  </noscript>
+
+  <script src="assets/js/i18n.js"></script>
+  <script>
+  /* Démarrage protégé : sur l'URL publique, les scripts et les données ne sont chargés qu'après connexion.
+     Chaque compte ne reçoit dans le navigateur que les panneaux qui lui sont attribués (voir app.js / applyAuth). */
+  (function () {
+    var SCRIPTS = ['assets/data/dashboard-data.js', 'assets/js/app.js', 'assets/js/analysis.js', 'assets/vendor/three.min.js', 'assets/js/viewer3d.js'];
+    function loadAll() {
+      var i = 0;
+      (function next() {
+        if (i >= SCRIPTS.length) return;
+        var s = document.createElement('script');
+        s.src = SCRIPTS[i++];
+        s.onload = next;
+        s.onerror = function () { document.documentElement.setAttribute('data-load-error', s.src); };
+        document.body.appendChild(s);
+      })();
+    }
+    var screen = document.getElementById('login-screen');
+    if (location.protocol === 'file:') { loadAll(); return; }
+    fetch('/api/auth/me', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (me) {
+      if (me && me.ok && !me.authenticated) {
+        screen.hidden = false;
+        document.body.classList.add('auth-locked');
+        var user = document.getElementById('login-user');
+        var form = document.getElementById('login-form');
+        var err = document.getElementById('login-error');
+        var btn = document.getElementById('login-submit');
+        var rform = document.getElementById('register-form');
+        var rerr = document.getElementById('register-error');
+        var rbtn = document.getElementById('register-submit');
+        function showTab(which) {
+          var login = which === 'login';
+          form.hidden = !login; rform.hidden = login;
+          document.getElementById('login-tab-login').classList.toggle('is-active', login);
+          document.getElementById('login-tab-register').classList.toggle('is-active', !login);
+          document.getElementById('login-tab-login').setAttribute('aria-selected', login ? 'true' : 'false');
+          document.getElementById('login-tab-register').setAttribute('aria-selected', login ? 'false' : 'true');
+          (login ? user : document.getElementById('reg-user')).focus();
+        }
+        document.getElementById('login-tab-login').addEventListener('click', function () { showTab('login'); });
+        document.getElementById('login-tab-register').addEventListener('click', function () { showTab('register'); });
+        user.focus();
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          err.hidden = true; btn.disabled = true; btn.textContent = 'Connexion…';
+          fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: user.value, password: document.getElementById('login-pass').value }) })
+            .then(function (r2) { return r2.json(); })
+            .then(function (j) { if (!j.ok) throw new Error(j.error || 'Connexion impossible.'); location.reload(); })
+            .catch(function (e) { err.hidden = false; err.textContent = e.message; btn.disabled = false; btn.textContent = 'Se connecter'; });
+        });
+        rform.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          rerr.hidden = true;
+          var p1 = document.getElementById('reg-pass').value, p2 = document.getElementById('reg-pass2').value;
+          if (p1 !== p2) { rerr.hidden = false; rerr.textContent = 'Les deux mots de passe ne correspondent pas.'; return; }
+          rbtn.disabled = true; rbtn.textContent = 'Inscription…';
+          fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: document.getElementById('reg-user').value, password: p1 }) })
+            .then(function (r2) { return r2.json(); })
+            .then(function (j) { if (!j.ok) throw new Error(j.error || 'Inscription impossible.'); location.reload(); })
+            .catch(function (e) { rerr.hidden = false; rerr.textContent = e.message; rbtn.disabled = false; rbtn.textContent = "S'inscrire"; });
+        });
+        return;
+      }
+      loadAll();
+    }).catch(function () { loadAll(); });
+  })();
+  </script>
+</body>
+</html>
