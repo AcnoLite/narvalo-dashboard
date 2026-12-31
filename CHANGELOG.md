@@ -10,6 +10,7 @@
 - Changing a password closes the account's other sessions.
 - Saves are analysed one at a time, without blocking the rest of the server when requested by a guest.
 - `share.py`: fixed the check of the public address, which always failed; the localhost.run host key is now remembered.
+
 ## v2.1.1 — Multi-instance Windows app (automatic port)
 
 - The Windows app now picks the first free port (8765, 8766, …) and tells its background server and `tunnelUrl` manager to use it, so two copies can run side by side (used for the two-instance sharing test).
