@@ -108,6 +108,25 @@ class ExtractionTest(ServerCase):
         self.assertEqual(self.compare("B_autosave_0", "A_autosave_0", True), 404)
         self.assertEqual(self.compare("B_autosave_0", "A_autosave_0", False), 500)
 
+    def test_compare_routes_apply_public_limit(self):
+        cookie = self.register("admin")[2]
+        a, b = self.ids["A_autosave_0"], self.ids["B_autosave_0"]
+        self.patch(run_extraction=mock.Mock(return_value=(False, "log")))
+        for host, count, status in ((PUBLIC, 2, 404), ("localhost", 3, 500)):
+            saves = json.loads(self.request("GET", "/api/compare/options", host, cookie=cookie)[1])["saves"]
+            self.assertEqual(len(saves), count)
+            self.assertEqual(self.request("GET", f"/api/compare?a={b}&b={a}", host, cookie=cookie)[0], status)
+
+    def test_import_holds_extraction_lock(self):
+        held = []
+
+        def run(*_a, **_k):
+            held.append(server.EXTRACT_LOCK.locked())
+            return False, "log"
+        self.patch(run_extraction=run)
+        self.assertEqual(server.api_import("a.sav", b"x" * 1000)[0], 500)
+        self.assertEqual((held, server.EXTRACT_LOCK.locked()), ([True], False))
+
     def test_public_compare_without_session_shows_only_active(self):
         index = {"active": "x", "saves": [{"id": "x"}, {"id": "y"}, {"id": "z", "session": "B"}]}
         self.assertEqual([s["id"] for s in server._visible_saves(index, True)], ["x"])

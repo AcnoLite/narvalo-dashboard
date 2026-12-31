@@ -1,4 +1,5 @@
 """Données reçues d'un dashboard distant (côté invité)."""
+import os
 import threading
 import time
 import unittest
@@ -70,6 +71,59 @@ class SnapshotTest(RemoteCase):
         self.assertFalse(server.ACTIVE_JS.exists() or server.ACTIVE_JSON.exists())
 
 
+    def test_non_finite_numbers_are_refused(self):
+        sid = server._remote_sid(RID, "s2")
+        for value in (b"NaN", b"-Infinity", b"1e999"):
+            self.body = b'{"a": ' + value + b"}"
+            self.assertFalse(server.fetch_remote_snapshot(self.remote(), "s2", sid), value)
+        self.assertEqual(self.dirs(), [])
+        d = server.snapshot_dir(sid)
+        d.mkdir()
+        for name in ("dashboard-data.js", "dashboard-data.json"):
+            (d / name).write_text('{"a": NaN}', encoding="utf-8")
+        with self.assertRaises(FileNotFoundError):
+            server.activate_snapshot(sid)
+        self.assertFalse(d.exists())
+        for hours in (float("inf"), float("nan"), 10 ** 400, -1):
+            self.meta["saves"] = [{"name": "s1", "playHours": hours}]
+            self.assertEqual(server._remote_meta("http://remote.test", "NARV-1")["saves"][0]["playHours"], 0)
+
+
+class RetentionTest(RemoteCase):
+    def add(self, name, age, rid=RID):
+        d = server.snapshot_dir(server._remote_sid(rid, name))
+        server.write_data_files(d, {"name": name})
+        stamp = time.time() - age
+        os.utime(d / "dashboard-data.json", (stamp, stamp))
+        return d.name
+
+    def test_only_recent_active_and_latest_are_kept(self):
+        self.meta["saves"] = [{"name": f"n{i}"} for i in range(30)]
+        self.meta["latest"] = "n0"
+        sids = [self.add(f"n{i}", 1000 - i) for i in range(30)]  # n0 est la plus ancienne sur le disque
+        other = self.add("s1", 5000, OTHER)
+        server.save_remotes([dict(r, follow=False) for r in server.load_remotes()])
+        server.write_json(server.INDEX_FILE, {"active": sids[1], "saves": [{"id": sids[1], "remote": RID}]})
+        server.sync_remote(self.remote())
+        self.assertEqual(self.dirs(), sorted([other, sids[0], sids[1], *sids[12:]]))
+
+    def test_compare_of_two_old_saves(self):
+        names = [f"n{i}" for i in range(30)]
+        self.meta.update(saves=[{"name": n} for n in names], latest="n29")
+        for i in range(3, 23):
+            self.add(f"n{i}", 1000 - i)
+        old = self.add("n0", 9000)
+        server.write_json(server.INDEX_FILE, {"active": "original", "saves": [
+            {"id": server._remote_sid(RID, n), "name": n, "remote": RID, "remoteSave": True} for n in names]})
+        wanted = [server._remote_sid(RID, n) for n in ("n1", "n2")]
+        # la comparaison elle-même demande de vraies données : on s'arrête à la lecture des deux snapshots
+        for a, b in ((old, wanted[0]), wanted):
+            with self.assertRaises(KeyError):
+                server.api_compare(a, b)
+            self.assertTrue(server.snapshot_exists(a) and server.snapshot_exists(b))
+            self.assertLessEqual(len(self.dirs()), 20)
+
+
 class SyncTest(RemoteCase):
     def test_sync_activates_latest_and_reactivates_when_active_data_is_missing(self):
         self.assertTrue(server.sync_remote(self.remote()))
@@ -120,6 +174,19 @@ class SyncTest(RemoteCase):
         with mock.patch.object(server, "_http_bytes", data):
             self.assertFalse(server.sync_remote(self.remote()))
         self.assertEqual([self.remote()["follow"], self.remote(OTHER)["follow"]], [False, True])
+
+
+class HttpWaitTest(unittest.TestCase):
+    def test_first_byte_wait(self):
+        for call, wait in ((server._http_bytes, 60), (server._http_json, 25)):
+            with mock.patch.object(server.http.client, "HTTPConnection", side_effect=OSError) as conn, self.assertRaises(OSError):
+                call("http://remote.test/x")
+            self.assertEqual(conn.call_args.kwargs["timeout"], wait)
+
+    def test_json_constants_are_refused(self):
+        for body in (b'{"a": NaN}', b'{"a": -Infinity}'):
+            with mock.patch.object(server, "_http_bytes", return_value=body), self.assertRaises(ValueError):
+                server._http_json("http://remote.test/x")
 
 
 class HttpLimitsTest(unittest.TestCase):

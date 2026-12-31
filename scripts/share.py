@@ -40,6 +40,8 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
+from server import kill_with_parent
+
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -219,6 +221,7 @@ def attempt_provider(provider: str, port: int, wait_url: float, check_timeout: f
     except Exception as exc:
         log(f"  Impossible de lancer {label} : {exc}")
         return None
+    kill_with_parent(proc)
 
     found = {"url": None}
     lines: list[str] = []

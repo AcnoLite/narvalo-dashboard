@@ -62,11 +62,12 @@ orange selected).
 - **Panel user**: a normal account that joins a panel with a received code becomes a user of that
   panel.
 - **Remote dashboard sharing**: another local dashboard (address + code) receives **all saves** of the
-  owner's followed session (metadata + latest save immediately, older saves on demand for compare),
+  owner's followed session (metadata + latest save immediately, older saves on demand for compare; the 20 most recently received are kept on disk),
   checks every 10 s for a new save, downloads it and switches to it automatically. Removing a remote
   dashboard also deletes the data received from it.
 - **Public address:** generating a code opens the tunnel, which is only published after checking that it
-  reaches this server. It closes when the last code is revoked and when the server stops. The address
+  reaches this server. It closes when the last code is revoked and when the server stops, even if its
+  window is closed. The address
   is not kept across restarts: generate a new code to share again.
 - From the public URL, **Compare** only offers saves of the session currently displayed.
 - Passwords are stored salted and hashed (PBKDF2) in `data/accounts.json` (not versioned). Sessions are

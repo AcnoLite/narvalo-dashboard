@@ -141,9 +141,10 @@ def snapshot_exists(sid: str) -> bool:
     return (d / "dashboard-data.js").exists() and (d / "dashboard-data.json").exists()
 
 
-def write_data_files(folder: Path, data: dict):
-    """Écrit dashboard-data.json/.js à partir de données déjà décodées (même format que extract_dashboard.py)."""
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+def write_data_files(folder: Path, data: dict, allow_nan: bool = True):
+    """Écrit dashboard-data.json/.js à partir de données déjà décodées (même format que extract_dashboard.py).
+    allow_nan=False : ValueError, sans rien écrire, si elles contiennent NaN ou Infinity (illisibles par JSON.parse)."""
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan)
     raw_json = payload.encode("utf-8")
     raw_js = ("window.DASHBOARD_DATA = " + payload.replace("</", "<\\/") + ";\n").encode("utf-8")
     folder.mkdir(parents=True, exist_ok=True)
@@ -168,13 +169,17 @@ def activate_snapshot(sid: str):
     if not snapshot_exists(sid):
         raise FileNotFoundError(f"snapshot introuvable pour {sid}")
     # "original" peut avoir été archivé depuis un dashboard distant : même traitement
-    if sid.startswith("r-") or sid == "original":
+    remote = sid.startswith("r-")
+    if remote or sid == "original":
         data = read_json(d / "dashboard-data.json")
-        if not isinstance(data, dict):
-            if sid.startswith("r-"):
+        try:
+            if not isinstance(data, dict):
+                raise ValueError("objet JSON attendu")
+            write_data_files(ACTIVE_JS.parent, data, allow_nan=not remote)
+        except ValueError as exc:
+            if remote:
                 shutil.rmtree(d, ignore_errors=True)
-            raise FileNotFoundError(f"snapshot illisible pour {sid}")
-        write_data_files(ACTIVE_JS.parent, data)
+            raise FileNotFoundError(f"snapshot illisible pour {sid}") from exc
         return
     ACTIVE_JS.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(d / "dashboard-data.js", ACTIVE_JS)
@@ -335,7 +340,7 @@ def api_compare(a_id: str, b_id: str, public: bool = False) -> tuple[int, dict]:
         if not snapshot_exists(sid) and entry.get("remoteSave"):
             with LOCK:
                 rem = next((x for x in load_remotes() if x["id"] == entry.get("remote")), None)
-            if rem is None or not fetch_remote_snapshot(rem, entry.get("name"), sid):
+            if rem is None or not fetch_remote_snapshot(rem, entry.get("name"), sid, keep=(a_id, b_id)):
                 return 502, {"ok": False, "error": f"Sauvegarde distante indisponible : {entry.get('name')}"}
     A = read_json(snapshot_dir(a_id) / "dashboard-data.json")
     B = read_json(snapshot_dir(b_id) / "dashboard-data.json")
@@ -728,6 +733,7 @@ TUNNEL = {"proc": None, "url": None}
 TUNNEL_LOCK = threading.Lock()  # un seul démarrage de tunnel à la fois
 TUNNEL_WAIT = 25
 TUNNEL_CHECK = 15
+TUNNEL_STOP_DELAY = 2  # laisse le tunnel transmettre la réponse avant sa fermeture
 INSTANCE_ID = secrets.token_hex(16)  # identifie ce processus dans /api/health
 ACTIVE_PORT = DEFAULT_PORT
 
@@ -758,6 +764,44 @@ def _tmole_path() -> Path | None:
         return None
 
 
+_JOB = None  # objet Job Windows, gardé ouvert pendant toute la vie du processus
+
+
+def kill_with_parent(proc: subprocess.Popen):
+    """Windows : fait arrêter proc par le système quand ce processus se termine, même tué (fermeture de la console)."""
+    global _JOB
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class ExtendedLimits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD),
+                    ("IoInfo", ctypes.c_uint64 * 6), ("MemoryLimits", ctypes.c_size_t * 4)]
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.SetInformationJobObject.restype = wintypes.BOOL
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.AssignProcessToJobObject.restype = wintypes.BOOL
+        if _JOB is None:
+            job = k32.CreateJobObjectW(None, None)
+            limits = ExtendedLimits(LimitFlags=0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            # 9 : JobObjectExtendedLimitInformation
+            if not job or not k32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            _JOB = job
+        if not k32.AssignProcessToJobObject(_JOB, int(proc._handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    except Exception as exc:
+        log_server(f"Tunnel non lié à la fermeture du serveur : {exc}")
+
+
 def tunnel_url() -> str | None:
     """Adresse publique du tunnel lancé par ce serveur, s'il tourne encore."""
     proc = TUNNEL["proc"]
@@ -779,6 +823,13 @@ def stop_unused_tunnel():
     with LOCK:
         if not _panel_codes():
             stop_tunnel()
+
+
+def stop_unused_tunnel_later():
+    """À appeler une fois la réponse envoyée : elle peut elle-même passer par le tunnel."""
+    timer = threading.Timer(TUNNEL_STOP_DELAY, stop_unused_tunnel)
+    timer.daemon = True
+    timer.start()
 
 
 def _tunnel_verified(url: str, proc) -> bool:
@@ -813,6 +864,7 @@ def _start_tunnel() -> str | None:
         log_server(f"Lancement Tunnelmole impossible : {exc}")
         return None
     TUNNEL["proc"] = proc
+    kill_with_parent(proc)
     found, done = [], threading.Event()
 
     def reader():
@@ -862,6 +914,7 @@ HTTP_TIMEOUT = 25
 MAX_REMOTE_META = 5 * 1024 * 1024
 MAX_REMOTE_DATA = 200 * 1024 * 1024
 MAX_REMOTE_SAVES = 2000
+MAX_REMOTE_SNAPSHOTS = 20
 
 
 def _share_cfg() -> dict:
@@ -902,6 +955,18 @@ def _drop_codes(owners: list):
         cfg["shareCode"] = None
         cfg["shareSession"] = None
     save_config(cfg)
+
+
+def drop_orphan_codes():
+    """Retire les codes dont le compte n'existe plus, laissés par d'anciennes versions (LOCK doit être tenu)."""
+    if ACCOUNTS_FILE.exists():
+        data = read_json(ACCOUNTS_FILE)
+        if not isinstance(data, dict) or not isinstance(data.get("users"), list):
+            return  # fichier illisible : dans le doute, ne rien retirer
+    known = {"local"} | {u.get("id") for u in load_accounts()["users"]}
+    orphans = [v.get("ownerId") for v in _panel_codes().values() if v.get("ownerId") not in known]
+    if orphans:
+        _drop_codes(orphans)
 
 
 def _session_for_share() -> str:
@@ -961,7 +1026,6 @@ def api_share_create(au: dict) -> tuple[int, dict]:
 def api_share_revoke(au: dict) -> tuple[int, dict]:
     with LOCK:
         _drop_codes(_owner_ids(au))
-    stop_unused_tunnel()
     return 200, {"ok": True}
 
 
@@ -1069,16 +1133,20 @@ def save_remotes(items: list):
     write_json(REMOTES_FILE, items)
 
 
+def _reject_constant(name: str):
+    raise ValueError(f"valeur JSON interdite : {name}")
+
+
 def _http_json(url: str, duration: float = 30):
-    return json.loads(_http_bytes(url, MAX_REMOTE_META, duration).decode("utf-8"))
+    return json.loads(_http_bytes(url, MAX_REMOTE_META, duration, HTTP_TIMEOUT).decode("utf-8"), parse_constant=_reject_constant)
 
 
-def _http_bytes(url: str, limit: int = MAX_REMOTE_DATA, duration: float = 300) -> bytes:
+def _http_bytes(url: str, limit: int = MAX_REMOTE_DATA, duration: float = 300, wait: float = 60) -> bytes:
     """GET borné en taille et en durée totale. http.client ne suit aucune redirection."""
     u = urllib.parse.urlsplit(url)
     cls = {"https": http.client.HTTPSConnection, "http": http.client.HTTPConnection}[u.scheme]
     end = time.monotonic() + duration
-    conn = cls(u.netloc, timeout=min(HTTP_TIMEOUT, duration))
+    conn = cls(u.netloc, timeout=min(wait, duration))
     timer = None
     try:
         conn.connect()
@@ -1120,7 +1188,7 @@ def _remote_meta(url: str, code: str) -> dict:
         if isinstance(sv, dict) and isinstance(sv.get("name"), str) and 0 < len(sv["name"]) <= 300:
             hours = sv.get("playHours")
             saves[sv["name"]] = {"name": sv["name"], "saveDate": text(sv.get("saveDate")), "dateKey": text(sv.get("dateKey")),
-                                 "playHours": hours if isinstance(hours, (int, float)) else 0}
+                                 "playHours": hours if isinstance(hours, (int, float)) and 0 <= hours < 1e9 else 0}  # exclut NaN et Infinity
     latest = text(meta.get("latest"))
     return {"ok": meta.get("ok") is True, "error": text(meta.get("error")), "owner": text(meta.get("owner")),
             "saves": list(saves.values()), "latest": latest if latest in saves else None}
@@ -1133,11 +1201,25 @@ def purge_remote_snapshots(rid: str, keep=()):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def trim_remote_snapshots(remote: dict, keep=()):
+    """Garde les 20 snapshots écrits le plus récemment d'un dashboard distant (LOCK doit être tenu).
+    La sauvegarde active, la dernière annoncée et celles de keep passent en premier."""
+    keep = {*keep, (read_json(INDEX_FILE, {}) or {}).get("active"), _remote_sid(remote["id"], remote.get("latest") or "")}
+
+    def rank(d: Path):
+        f = d / "dashboard-data.json"
+        return d.name in keep, f.stat().st_mtime if f.exists() else 0
+
+    dirs = sorted((d for d in SAVES_DIR.glob(f"r-{remote['id'][:8]}-*") if d.is_dir()), key=rank, reverse=True)
+    for d in dirs[MAX_REMOTE_SNAPSHOTS:]:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _remote_sid(rid: str, name: str) -> str:
     return "r-" + rid[:8] + "-" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]
 
 
-def fetch_remote_snapshot(remote: dict, name: str, sid: str) -> bool:
+def fetch_remote_snapshot(remote: dict, name: str, sid: str, keep=()) -> bool:
     base = remote["url"].rstrip("/")
     try:
         data = json.loads(_http_bytes(f"{base}/api/share/{urllib.parse.quote(remote['code'])}/data?name={urllib.parse.quote(name)}").decode("utf-8"))
@@ -1145,9 +1227,11 @@ def fetch_remote_snapshot(remote: dict, name: str, sid: str) -> bool:
             return False
         with LOCK:
             # retiré pendant le téléchargement : ne rien laisser sur le disque
-            if not any(r.get("id") == remote["id"] for r in load_remotes()):
+            current = next((r for r in load_remotes() if r.get("id") == remote["id"]), None)
+            if current is None:
                 return False
-            write_data_files(snapshot_dir(sid), data)
+            write_data_files(snapshot_dir(sid), data, allow_nan=False)
+            trim_remote_snapshots(current, {sid, *keep})
     except Exception:
         return False
     return True
@@ -1202,6 +1286,7 @@ def sync_remote(remote: dict) -> bool:
                 pass  # pas encore reçue ou illisible : redemandée au prochain cycle
         write_json(INDEX_FILE, index)
         save_remotes(items)
+        trim_remote_snapshots(remote)
     return changed
 
 
@@ -1433,7 +1518,6 @@ def api_accounts_delete(uid: str) -> tuple[int, dict]:
         save_accounts(data)
         _drop_sessions(uid)
         _drop_codes([uid])
-    stop_unused_tunnel()
     return 200, {"ok": True}
 
 
@@ -1984,7 +2068,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     if act == "create":
                         self._json(*api_share_create(au))
                     elif act == "revoke":
-                        self._json(*api_share_revoke(au))
+                        try:
+                            self._json(*api_share_revoke(au))
+                        finally:
+                            stop_unused_tunnel_later()
                     else:
                         self._json(400, {"ok": False, "error": "Action inconnue."})
                 elif path == "/api/remotes":
@@ -2007,7 +2094,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 if path == "/api/accounts":
                     self._json(*api_accounts_save(req, self._cookie(SESSION_COOKIE)))
                 else:
-                    self._json(*api_accounts_delete(str(req.get("id") or "")))
+                    try:
+                        self._json(*api_accounts_delete(str(req.get("id") or "")))
+                    finally:
+                        stop_unused_tunnel_later()
             except Exception as exc:
                 self._json(500, {"ok": False, "error": f"Erreur interne : {exc}"})
             return
@@ -2139,6 +2229,7 @@ def main(argv=None):
         threading.Thread(target=httpd6.serve_forever, name="dashboard-v6", daemon=True).start()
     atexit.register(stop_tunnel)
     with LOCK:
+        drop_orphan_codes()
         index = ensure_index()
         try:
             if ensure_follow(index):

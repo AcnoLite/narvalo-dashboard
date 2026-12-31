@@ -3,11 +3,11 @@
 ## Unreleased
 
 - Security: stricter checks on data received from remote dashboards, on public requests, on accounts and on share codes. Updating is recommended.
-- Share codes belong to the account that created them; codes from earlier versions are managed by application administrators. Deleting an account removes its codes.
+- Share codes belong to the account that created them; codes from earlier versions are managed by application administrators. Deleting an account removes its codes; codes left by already deleted accounts are removed at startup.
 - The public address is verified before use, closes with the last share code or the server, and is no longer reused after a restart.
-- Receiving a remote dashboard is reserved to application administrators; removing one deletes its received data.
+- Receiving a remote dashboard is reserved to application administrators; removing one deletes its received data. At most 20 received saves are kept per remote dashboard.
 - From the public URL, Compare is limited to the session currently displayed, and repeated wrong passwords are delayed.
-- Changing a password closes the account's other sessions.
+- Changing a password closes the account's other sessions. An expired session returns to the login screen.
 - Saves are analysed one at a time, without blocking the rest of the server when requested by a guest.
 - `share.py`: fixed the check of the public address, which always failed; the localhost.run host key is now remembered.
 
